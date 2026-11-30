@@ -394,6 +394,46 @@ describe('ShortcutManager — import/export', () => {
     sm2.importShortcuts(json);
     expect(sm2.getShortcut('play')?.key).toBe('KeyP');
   });
+
+  // ─── importShortcuts shape-validation regressions ────────────────────────
+
+  it('importShortcuts returns false for non-array top level', () => {
+    expect(sm.importShortcuts('"a string"')).toBe(false);
+    expect(sm.importShortcuts('42')).toBe(false);
+    expect(sm.importShortcuts('{"action":"play"}')).toBe(false);
+    expect(sm.importShortcuts('null')).toBe(false);
+  });
+
+  it('importShortcuts applies valid entries despite null entries mixed in', () => {
+    const payload = JSON.stringify([
+      null,
+      { action: 'play', key: 'KeyP', modifiers: { ctrl: false, shift: false, alt: false, meta: false } },
+    ]);
+    expect(sm.importShortcuts(payload)).toBe(true);
+    expect(sm.getShortcut('play')?.key).toBe('KeyP');
+    expect(sm.getShortcut('play')?.customized).toBe(true);
+  });
+
+  it('importShortcuts skips entries with modifiers=null and formatShortcut never throws', () => {
+    const originalMods = { ...sm.getShortcut('play')!.modifiers };
+    const payload = JSON.stringify([
+      { action: 'play', key: 'KeyP', modifiers: null },
+    ]);
+    expect(sm.importShortcuts(payload)).toBe(true);
+    // Entry skipped: key unchanged, modifiers unchanged, no TypeError downstream.
+    expect(sm.getShortcut('play')?.key).toBe('Space');
+    expect(sm.getShortcut('play')?.modifiers).toEqual(originalMods);
+    expect(() => sm.formatShortcut('play')).not.toThrow();
+  });
+
+  it('importShortcuts skips entries whose key is a number', () => {
+    const payload = JSON.stringify([
+      { action: 'play', key: 42, modifiers: { ctrl: false, shift: false, alt: false, meta: false } },
+    ]);
+    expect(sm.importShortcuts(payload)).toBe(true);
+    expect(sm.getShortcut('play')?.key).toBe('Space');
+    expect(sm.getShortcut('play')?.customized).toBe(false);
+  });
 });
 
 // ─── formatShortcut ─────────────────────────────────────────────────────────

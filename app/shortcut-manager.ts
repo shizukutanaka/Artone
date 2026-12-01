@@ -468,23 +468,47 @@ export class ShortcutManager {
   }
 
   importShortcuts(json: string): boolean {
+    let data: unknown;
     try {
-      const data = JSON.parse(json) as Array<{ action: string; key: string; modifiers: ShortcutModifiers }>;
-      
-      for (const item of data) {
-        const shortcut = this.shortcuts.get(item.action);
-        if (shortcut) {
-          shortcut.key = item.key;
-          shortcut.modifiers = item.modifiers;
-          shortcut.customized = true;
-        }
-      }
-
-      this.notify();
-      return true;
+      data = JSON.parse(json);
     } catch {
       return false;
     }
+
+    // Top level must be an array. A bare string is iterable, so the previous
+    // `for...of data` spread each character into a bogus entry; a plain object
+    // threw and silently aborted the whole import. Reject non-arrays outright,
+    // then validate and skip bad entries individually — same shape-check +
+    // skip-and-normalise pattern as timeline/marker-manager.ts importJSON.
+    if (!Array.isArray(data)) return false;
+
+    for (const item of data) {
+      if (typeof item !== 'object' || item === null) continue;
+      const raw = item as Record<string, unknown>;
+      if (typeof raw.action !== 'string') continue;
+      if (typeof raw.key !== 'string' || raw.key.length === 0) continue;
+      // modifiers must be a plain object; null or arrays would flow into
+      // formatShortcut() and explode downstream.
+      if (typeof raw.modifiers !== 'object' || raw.modifiers === null || Array.isArray(raw.modifiers)) continue;
+
+      const shortcut = this.shortcuts.get(raw.action);
+      if (shortcut) {
+        // Normalise modifier flags to a fresh object so untrusted input
+        // (missing keys, truthy strings, etc.) can't poison the modifier set.
+        const rawMods = raw.modifiers as Record<string, unknown>;
+        shortcut.key = raw.key;
+        shortcut.modifiers = {
+          ctrl: Boolean(rawMods.ctrl),
+          shift: Boolean(rawMods.shift),
+          alt: Boolean(rawMods.alt),
+          meta: Boolean(rawMods.meta),
+        };
+        shortcut.customized = true;
+      }
+    }
+
+    this.notify();
+    return true;
   }
 
   // ============================================================

@@ -16,7 +16,7 @@ import { ds, color, space, radius, motion, z, type FeatureTier, CSS_VARIABLES, t
 import { FirstRunExperience, type FirstRunResult, type ExperienceLevel } from './first-run';
 import { CommandPalette, createDefaultCommands, type PaletteItem } from './command-palette';
 import { safeStorageGet, safeStorageSet, formatTimecode } from './utils';
-import { DropZone } from './drop-zone';
+import { DropZone, IMPORT_FILE_ACCEPT } from './drop-zone';
 import { ErrorBoundary } from './error-boundary';
 import { EngineProvider, useEngine, configFromFirstRun } from './engine-context';
 import { t } from '../i18n/i18n-manager';
@@ -27,6 +27,8 @@ import { MediaBrowser, type MediaItem } from './MediaBrowser';
 import { TimelineView, type TimelineTrack, type TimelineClip } from './TimelineView';
 import type { AppConfig } from './main';
 import { PreviewPane } from './PreviewPane';
+import { CaptionPanel } from './CaptionPanel';
+import { captionFormatFromFileName, type CaptionTrack } from '../captions/caption-manager';
 import {
   toTimelineClips, toTimelineTracks, buildEngineClip, pickTrackIdForType, nextStartOnTrack,
   toClipSelection, toTransformPatch, clipEditKind,
@@ -167,7 +169,7 @@ export function dispatchAppCommand(
       const input = document.createElement('input');
       input.type = 'file';
       input.multiple = true;
-      input.accept = 'video/*,audio/*,image/*';
+      input.accept = IMPORT_FILE_ACCEPT;
       input.onchange = () => {
         const files = Array.from(input.files ?? []);
         if (files.length > 0) importFiles(files);
@@ -354,6 +356,20 @@ const EditorUI: React.FC<EditorUIProps> = ({ activeTier, pendingFiles }) => {
   const timelineTracks = timelineView.tracks;
   const timelineClips = timelineView.clips;
 
+  // CaptionManager は字幕の唯一の真実。パネルは購読して描画し、import 後に
+  // 手動で状態を二重コピーしない (メディア/タイムラインと同じ方針)。
+  const [captionTracks, setCaptionTracks] = useState<CaptionTrack[]>([]);
+  useEffect(() => {
+    const captions = actions.getApp()?.captions;
+    if (!captions) {
+      setCaptionTracks([]);
+      return;
+    }
+    const sync = () => setCaptionTracks(captions.getAllTracks());
+    sync();
+    return captions.subscribe(sync);
+  }, [actions, engine.isReady]);
+
   /** エンジンのタイムラインに対する操作をまとめる (未初期化なら何もしない)。 */
   const withTimeline = useCallback((fn: (tl: NonNullable<ReturnType<EngineActions['getApp']>>['timeline']) => void) => {
     const timeline = actions.getApp()?.timeline;
@@ -443,12 +459,21 @@ const EditorUI: React.FC<EditorUIProps> = ({ activeTier, pendingFiles }) => {
     // file still showed up as a normal, selectable clip in the Media
     // Browser/timeline with no real backing media, and no way for the
     // user to tell the two apart.
+    const captionFiles = files.filter((file) => captionFormatFromFileName(file.name));
     const failed = await actions.importFiles(files);
+    if (captionFiles.some((file) => !failed.has(file))) {
+      // 取り込み結果をすぐ確認できるよう、成功した字幕ファイルがある時だけ
+      // 字幕パネルを開く。失敗のみの場合はエラートーストを残す。
+      setActivePanel('captions');
+    }
     // engine が取り込み時に生成したサムネイル/解像度/実測尺を取り込む。これを
     // 反映しないと MediaBrowser のサムネイルが常に絵文字のままになる
     // (mergeEngineMetadata の docstring 参照)。
     const engineItems = actions.getApp()?.media.getItems() ?? [];
     for (const file of filterImportedFiles(files, failed)) {
+      // .srt/.vtt は CaptionManager へ入る字幕データであり、MediaBrowser の
+      // video/audio/image アイテムやタイムラインクリップへ降格させない。
+      if (captionFormatFromFileName(file.name)) continue;
       const type: MediaItem['type'] =
         file.type.startsWith('video') ? 'video' :
         file.type.startsWith('audio') ? 'audio' : 'image';
@@ -557,7 +582,7 @@ const EditorUI: React.FC<EditorUIProps> = ({ activeTier, pendingFiles }) => {
       const input = document.createElement('input');
       input.type = 'file';
       input.multiple = true;
-      input.accept = 'video/*,audio/*,image/*';
+      input.accept = IMPORT_FILE_ACCEPT;
       input.onchange = () => {
         const files = Array.from(input.files ?? []);
         // handleImport (not the raw engine action) so palette-imported files
@@ -773,9 +798,11 @@ const EditorUI: React.FC<EditorUIProps> = ({ activeTier, pendingFiles }) => {
               {activePanel === 'export' && (
                 <ExportPanel onExport={actions.exportProject} />
               )}
+              {activePanel === 'captions' && (
+                <CaptionPanel tracks={captionTracks} fps={engine.fps} />
+              )}
               {(activePanel === 'color' || activePanel === 'audio' ||
-                activePanel === 'captions' || activePanel === 'text' ||
-                activePanel === 'effects') && (
+                activePanel === 'text' || activePanel === 'effects') && (
                 <PlaceholderPanel name={panelTitle(activePanel)} />
               )}
             </div>

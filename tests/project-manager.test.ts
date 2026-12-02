@@ -575,6 +575,7 @@ describe('migrateProject() — version evolution', () => {
     expect(p.settings.fps).toBe(30);
     expect(p.media).toEqual([]);               // missing arrays default to empty
     expect(p.markers).toEqual([]);
+    expect(p.captions).toEqual([]);
     expect(p.metadata.tags).toEqual([]);       // missing metadata filled in
     expect(p.timeline.clips).toEqual([]);
     expect(p.timeline.duration).toBe(0);

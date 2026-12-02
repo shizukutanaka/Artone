@@ -187,7 +187,7 @@
     "size": "ファイルサイズ",
     "createdAt": "作成日時",
     "dropTitle": "メディアをドロップ",
-    "acceptedTypes": "動画・音声・画像",
+    "acceptedTypes": "動画・音声・画像・字幕",
     "dropHint": "ファイルをドロップ",
     "all": "全て",
     "empty": "メディアをドロップまたはインポート",
@@ -195,7 +195,7 @@
     "itemsLabel": "アイテム",
     "sidebarClose": "メディアパネルを閉じる",
     "sidebarOpen": "メディアパネルを開く",
-    "fileInputLabel": "取り込むメディアファイルを選択",
+    "fileInputLabel": "取り込むメディアまたは字幕ファイルを選択",
     "status": {
       "pending": "待機中",
       "proxy": "プロキシ",
@@ -410,7 +410,10 @@
     }
   },
   "captions": {
-    "title": "字幕"
+    "title": "字幕",
+    "empty": "字幕はまだ取り込まれていません。",
+    "importUnsupported": "字幕の取り込みに失敗しました — \"{name}\" は .srt または .vtt ファイルではありません",
+    "importNoCues": "字幕の取り込みに失敗しました — \"{name}\" には読み取れるキューがありません"
   },
   "text": {
     "title": "テキスト"

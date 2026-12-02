@@ -187,7 +187,7 @@
     "size": "File Size",
     "createdAt": "Created",
     "dropTitle": "Drop Media",
-    "acceptedTypes": "Video, Audio, Images",
+    "acceptedTypes": "Video, Audio, Images, Captions",
     "dropHint": "Drop files here",
     "all": "All",
     "empty": "Drop or import media",
@@ -195,7 +195,7 @@
     "itemsLabel": "items",
     "sidebarClose": "Close media panel",
     "sidebarOpen": "Open media panel",
-    "fileInputLabel": "Choose media files to import",
+    "fileInputLabel": "Choose media or caption files to import",
     "status": {
       "pending": "Pending",
       "proxy": "Proxy",
@@ -448,7 +448,10 @@
     }
   },
   "captions": {
-    "title": "Captions"
+    "title": "Captions",
+    "empty": "No captions imported yet.",
+    "importUnsupported": "Caption import failed — \"{name}\" is not an .srt or .vtt file",
+    "importNoCues": "Caption import failed — \"{name}\" contains no readable cues"
   },
   "text": {
     "title": "Text"

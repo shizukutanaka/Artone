@@ -158,10 +158,14 @@ describe('computeDuckingGain', () => {
     expect(at(0.65)).toBeLessThan(0.4); // 大音量中(attack 後): 大きく減衰 (-12dB→0.25)
     expect(at(1.9)).toBeGreaterThan(0.7); // release 後: ほぼ復帰
     // 全ゲインは (0,1]
+    let minGain = Infinity;
+    let maxGain = -Infinity;
     for (let i = 0; i < gain.length; i++) {
-      expect(gain[i]).toBeGreaterThan(0);
-      expect(gain[i]).toBeLessThanOrEqual(1.0001);
+      minGain = Math.min(minGain, gain[i]);
+      maxGain = Math.max(maxGain, gain[i]);
     }
+    expect(minGain).toBeGreaterThan(0);
+    expect(maxGain).toBeLessThanOrEqual(1.0001);
   });
 
   it('does not duck when sidechain stays below threshold', () => {

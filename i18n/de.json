@@ -187,7 +187,7 @@
     "size": "Dateigröße",
     "createdAt": "Erstellt",
     "dropTitle": "Medien ablegen",
-    "acceptedTypes": "Video, Audio, Bilder",
+    "acceptedTypes": "Video, Audio, Bilder, Untertitel",
     "dropHint": "Dateien hier ablegen",
     "all": "Alle",
     "empty": "Medien ablegen oder importieren",
@@ -195,7 +195,7 @@
     "itemsLabel": "Elemente",
     "sidebarClose": "Medienbereich schließen",
     "sidebarOpen": "Medienbereich öffnen",
-    "fileInputLabel": "Mediendateien zum Importieren auswählen",
+    "fileInputLabel": "Medien- oder Untertiteldateien zum Importieren auswählen",
     "status": {
       "pending": "Ausstehend",
       "proxy": "Proxy",
@@ -378,7 +378,10 @@
     }
   },
   "captions": {
-    "title": "Untertitel"
+    "title": "Untertitel",
+    "empty": "Noch keine Untertitel importiert.",
+    "importUnsupported": "Untertitelimport fehlgeschlagen — \"{name}\" ist keine .srt- oder .vtt-Datei",
+    "importNoCues": "Untertitelimport fehlgeschlagen — \"{name}\" enthält keine lesbaren Cues"
   },
   "text": {
     "title": "Text"

@@ -187,7 +187,7 @@
     "size": "檔案大小",
     "createdAt": "建立時間",
     "dropTitle": "拖放媒體",
-    "acceptedTypes": "視頻、音頻、圖片",
+    "acceptedTypes": "影片、音訊、圖片、字幕",
     "dropHint": "將檔案拖放到此處",
     "all": "全部",
     "empty": "拖放或匯入媒體",
@@ -195,7 +195,7 @@
     "itemsLabel": "項",
     "sidebarClose": "關閉媒體面板",
     "sidebarOpen": "開啟媒體面板",
-    "fileInputLabel": "選擇要匯入的媒體檔案",
+    "fileInputLabel": "選擇要匯入的媒體或字幕檔案",
     "status": {
       "pending": "待處理",
       "proxy": "代理",
@@ -378,7 +378,10 @@
     }
   },
   "captions": {
-    "title": "字幕"
+    "title": "字幕",
+    "empty": "尚未匯入字幕。",
+    "importUnsupported": "字幕匯入失敗 — \"{name}\" 不是 .srt 或 .vtt 檔案",
+    "importNoCues": "字幕匯入失敗 — \"{name}\" 不包含可讀取的字幕條目"
   },
   "text": {
     "title": "文字"

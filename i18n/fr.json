@@ -187,7 +187,7 @@
     "size": "Taille",
     "createdAt": "Créé",
     "dropTitle": "Déposer des médias",
-    "acceptedTypes": "Vidéo, Audio, Images",
+    "acceptedTypes": "Vidéo, audio, images, sous-titres",
     "dropHint": "Déposer les fichiers ici",
     "all": "Tout",
     "empty": "Déposez ou importez des médias",
@@ -195,7 +195,7 @@
     "itemsLabel": "éléments",
     "sidebarClose": "Fermer le panneau média",
     "sidebarOpen": "Ouvrir le panneau média",
-    "fileInputLabel": "Choisir des fichiers média à importer",
+    "fileInputLabel": "Choisir des fichiers média ou de sous-titres à importer",
     "status": {
       "pending": "En attente",
       "proxy": "Proxy",
@@ -378,7 +378,10 @@
     }
   },
   "captions": {
-    "title": "Sous-titres"
+    "title": "Sous-titres",
+    "empty": "Aucun sous-titre importé pour le moment.",
+    "importUnsupported": "Échec de l’import des sous-titres — \"{name}\" n’est pas un fichier .srt ou .vtt",
+    "importNoCues": "Échec de l’import des sous-titres — \"{name}\" ne contient aucun cue lisible"
   },
   "text": {
     "title": "Texte"

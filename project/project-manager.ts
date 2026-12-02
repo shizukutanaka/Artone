@@ -10,6 +10,7 @@
  * @version 1.0.0
  */
 import { createLogger } from '../app/logger';
+import type { CaptionTrack } from '../captions/caption-manager';
 
 const log = createLogger('ProjectManager');
 
@@ -36,6 +37,12 @@ export interface Project {
   timeline: TimelineData;
   media: MediaReference[];
   markers: Marker[];
+  /**
+   * Caption tracks owned by CaptionManager while editing. They live outside
+   * TimelineData because captions are not video/audio TrackData entries, but
+   * they are still project data and must survive save/reload.
+   */
+  captions: CaptionTrack[];
 
   metadata: {
     author: string;
@@ -225,6 +232,7 @@ export function migrateProject(raw: unknown): Project {
     },
     media: Array.isArray(p.media) ? p.media : [],
     markers: Array.isArray(p.markers) ? p.markers : [],
+    captions: Array.isArray(p.captions) ? p.captions : [],
     metadata: {
       author: typeof m.author === 'string' ? m.author : '',
       description: typeof m.description === 'string' ? m.description : '',
@@ -255,6 +263,7 @@ function createDefaultProject(name: string): Project {
     },
     media: [],
     markers: [],
+    captions: [],
     metadata: {
       author: '',
       description: '',
@@ -727,6 +736,28 @@ export class ProjectManager {
       ...this.currentProject.timeline,
       ...timeline
     };
+    this.isDirty = true;
+    this.notify();
+  }
+
+  /**
+   * Replace the project's caption snapshot.
+   *
+   * CaptionManager remains the editing-time owner; this method stores a deep
+   * copy so subsequent caption edits do not mutate the project object until the
+   * next explicit synchronization/save.
+   */
+  updateCaptions(captions: CaptionTrack[]): void {
+    if (!this.currentProject) return;
+
+    this.currentProject.captions = captions.map((track) => ({
+      ...track,
+      captions: track.captions.map((caption) => ({
+        ...caption,
+        style: { ...caption.style },
+        position: { ...caption.position },
+      })),
+    }));
     this.isDirty = true;
     this.notify();
   }

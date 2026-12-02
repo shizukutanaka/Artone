@@ -142,6 +142,22 @@ export interface CaptionPreset {
 
 export type CaptionFormat = 'srt' | 'vtt' | 'ass' | 'ttml' | 'dfxp';
 
+/** Subtitle file formats accepted by the product import path. */
+export type CaptionImportFormat = 'srt' | 'vtt';
+
+/**
+ * Classify a subtitle filename by extension (case-insensitive).
+ *
+ * Media type detection intentionally lives elsewhere: `.srt` and `.vtt` are
+ * caption data, not video/audio/image media, and must be routed to
+ * CaptionManager instead of the media browser.
+ */
+export function captionFormatFromFileName(filename: string): CaptionImportFormat | null {
+  const ext = filename.toLowerCase().match(/\.(srt|vtt)$/)?.[1];
+  if (ext === 'srt' || ext === 'vtt') return ext;
+  return null;
+}
+
 // ============================================================
 // Default Styles
 // ============================================================
@@ -309,6 +325,14 @@ export class CaptionManager {
     this.notify();
   }
 
+  /** Rename a track and notify subscribers of the completed change. */
+  renameTrack(trackId: string, name: string): void {
+    const track = this.tracks.get(trackId);
+    if (!track) return;
+    track.name = name;
+    this.notify();
+  }
+
   setActiveTrack(trackId: string): void {
     if (this.tracks.has(trackId)) {
       this.activeTrackId = trackId;
@@ -322,6 +346,71 @@ export class CaptionManager {
 
   getAllTracks(): CaptionTrack[] {
     return Array.from(this.tracks.values());
+  }
+
+  /**
+   * Deep-copy every track into a JSON-compatible shape for project storage.
+   * The live objects remain owned by this manager, so later edits cannot mutate
+   * a snapshot already handed to ProjectManager.
+   */
+  serializeTracks(): CaptionTrack[] {
+    return this.getAllTracks().map((track) => ({
+      ...track,
+      captions: track.captions.map((caption) => ({
+        ...caption,
+        style: { ...caption.style },
+        position: { ...caption.position },
+      })),
+    }));
+  }
+
+  /**
+   * Replace the manager contents with tracks loaded from a project file.
+   *
+   * Captions are deep-copied, sorted, and normalized with default style/position
+   * values; malformed non-positive-duration cues are dropped using the same rule
+   * as addCaption(). Track ids are preserved because project files may reference
+   * them in future integrations.
+   */
+  restoreTracks(tracks: CaptionTrack[]): void {
+    this.tracks.clear();
+    this.activeTrackId = null;
+    this._trackMaxDuration.clear();
+
+    for (const track of tracks) {
+      if (!track || typeof track !== 'object') continue;
+      const sourceCaptions = Array.isArray(track.captions) ? track.captions : [];
+      const captions = sourceCaptions
+        .filter((caption) => caption && caption.endTime > caption.startTime)
+        .map((caption) => ({
+          ...caption,
+          id: typeof caption.id === 'string' && caption.id ? caption.id : crypto.randomUUID(),
+          text: typeof caption.text === 'string' ? caption.text : '',
+          style: { ...DEFAULT_STYLE, ...caption.style },
+          position: { ...DEFAULT_POSITION, ...caption.position },
+          layer: typeof caption.layer === 'number' ? caption.layer : 0,
+        }))
+        .sort((a, b) => a.startTime - b.startTime);
+      const restored: CaptionTrack = {
+        ...track,
+        id: typeof track.id === 'string' && track.id ? track.id : crypto.randomUUID(),
+        name: typeof track.name === 'string' ? track.name : '',
+        language: typeof track.language === 'string' ? track.language : 'ja',
+        captions,
+        default: track.default === true,
+        forced: track.forced === true,
+      };
+      this.tracks.set(restored.id, restored);
+
+      let maxDuration = 0;
+      for (const caption of captions) {
+        maxDuration = Math.max(maxDuration, caption.endTime - caption.startTime);
+      }
+      if (maxDuration > 0) this._trackMaxDuration.set(restored.id, maxDuration);
+      if (!this.activeTrackId || restored.default) this.activeTrackId = restored.id;
+    }
+
+    this.notify();
   }
 
   // ============================================================

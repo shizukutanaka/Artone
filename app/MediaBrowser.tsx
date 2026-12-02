@@ -7,6 +7,7 @@
  */
 
 import { color } from './design-system';
+import { IMPORT_FILE_ACCEPT } from './drop-zone';
 import React, { useState, useCallback, useRef } from 'react';
 import { t } from '../i18n/i18n-manager';
 
@@ -311,7 +312,7 @@ export const MediaBrowser: React.FC<MediaBrowserProps> = React.memo(({
           data-testid="file-input"
           type="file"
           multiple
-          accept="video/*,audio/*,image/*"
+          accept={IMPORT_FILE_ACCEPT}
           aria-label={t('media.fileInputLabel')}
           onChange={handleFiles}
           style={{ display: 'none' }}

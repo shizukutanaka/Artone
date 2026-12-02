@@ -43,7 +43,7 @@ import { RecoveryManager, type RecoveryData } from '../recovery/recovery-manager
 import { ProxyWorkflow } from '../media/proxy-workflow';
 import { KeyframeAnimator } from '../animation/keyframe-animator';
 import { MotionGraphicsEngine } from '../animation/motion-graphics';
-import { CaptionManager } from '../captions/caption-manager';
+import { CaptionManager, captionFormatFromFileName } from '../captions/caption-manager';
 import { ShortcutManager } from './shortcut-manager';
 
 // ============================================================
@@ -312,7 +312,7 @@ export class ArtoneApp {
     sm.registerCallback('deselect',     () => tl.deselectAll());
     sm.registerCallback('setInPoint',   () => tl.setInPoint());
     sm.registerCallback('setOutPoint',  () => tl.setOutPoint());
-    sm.registerCallback('save',         () => this.project.saveProject());
+    sm.registerCallback('save',         () => this.save());
     sm.registerCallback('saveAs',       () => this.emit?.('saveAs'));
     sm.registerCallback('export',       () => this.emit?.('showExport'));
     sm.registerCallback('import',       () => this.emit?.('showImport'));
@@ -539,7 +539,7 @@ export class ArtoneApp {
   private async restoreFromRecovery(data: RecoveryData, projectId?: string): Promise<void> {
     if (projectId && projectId !== 'unknown') {
       try {
-        await this.project.openProject(projectId);
+        await this.openProject(projectId);
       } catch (e) {
         // The project may have been deleted since the snapshot — keep the
         // recovered playhead/timeline rather than aborting the whole restore.
@@ -633,7 +633,23 @@ export class ArtoneApp {
   }
 
   async save(): Promise<void> {
+    // CaptionManager is the editing-time owner of subtitle state, while
+    // ProjectManager owns persistence. Synchronize immediately before the save
+    // so an imported/edited caption track cannot silently vanish on reload.
+    this.project.updateCaptions(this.captions.serializeTracks());
     await this.project.saveProject?.();
+  }
+
+  /**
+   * Open a project and restore caption tracks into the live CaptionManager.
+   * Timeline/media restoration have separate recovery/import paths; this method
+   * is the caption-aware project-open boundary for product code.
+   */
+  async openProject(projectId: string): Promise<boolean> {
+    const project = await this.project.openProject(projectId);
+    if (!project) return false;
+    this.captions.restoreTracks(project.captions);
+    return true;
   }
 
   undo(): void {
@@ -642,6 +658,18 @@ export class ArtoneApp {
 
   redo(): void {
     this.history.redo();
+  }
+
+  /**
+   * Import a user-selected file through the product routing boundary.
+   * Caption sidecar files go to CaptionManager; all other files keep the
+   * existing media import path.
+   */
+  async importFile(file: File): Promise<void> {
+    if (captionFormatFromFileName(file.name)) {
+      return this.importCaption(file);
+    }
+    return this.importMedia(file);
   }
 
   async importMedia(file: File): Promise<void> {
@@ -674,6 +702,40 @@ export class ArtoneApp {
     if (plan.route === 'ffmpeg-transcode') {
       log.info(`Import: ${file.name} → FFmpeg WASM transcode`, { reason: plan.reason });
     }
+  }
+
+  /**
+   * Import an SRT/VTT subtitle file into CaptionManager.
+   *
+   * Subtitle files are caption data, not media assets: they must not pass
+   * through MediaBrowser's video/audio/image probe path. The parser is the
+   * existing CaptionManager implementation, so Mojika's standard SRT/VTT output
+   * is consumed without any format-conversion layer.
+   */
+  async importCaption(file: File): Promise<void> {
+    const format = captionFormatFromFileName(file.name);
+    if (!format) {
+      throw new Error(t('captions.importUnsupported', { name: file.name }));
+    }
+
+    const content = await file.text();
+    const track = format === 'srt'
+      ? this.captions.importSRT(content)
+      : this.captions.importVTT(content);
+
+    if (track.captions.length === 0) {
+      // The parser skips malformed cues by design. If every cue was skipped,
+      // keeping an empty track would look like a successful import while
+      // discarding the user's file contents.
+      this.captions.deleteTrack(track.id);
+      throw new Error(t('captions.importNoCues', { name: file.name }));
+    }
+
+    this.captions.renameTrack(track.id, file.name);
+    // Keep the project snapshot current immediately (not only at manual save)
+    // so ProjectManager autosave cannot write a project that omits the import.
+    this.project.updateCaptions(this.captions.serializeTracks());
+    this.project.markDirty();
   }
 
   /**

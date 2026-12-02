@@ -7,6 +7,7 @@
 - 色は design-system.ts からのみ import\n- px 直書き禁止 (新規ファイル)\n- EngineProvider 経由でエンジンにアクセス\n- localStorage は safeStorage() 経由
 
 ## ファイル
+- CaptionPanel.tsx
 - DiagnosticPanels.tsx
 - Inspector.tsx
 - MediaBrowser.tsx

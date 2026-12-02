@@ -187,7 +187,7 @@
     "size": "Tamaño",
     "createdAt": "Creado",
     "dropTitle": "Soltar medios",
-    "acceptedTypes": "Vídeo, Audio, Imágenes",
+    "acceptedTypes": "Vídeo, audio, imágenes, subtítulos",
     "dropHint": "Soltar archivos aquí",
     "all": "Todo",
     "empty": "Suelta o importa medios",
@@ -195,7 +195,7 @@
     "itemsLabel": "elementos",
     "sidebarClose": "Cerrar panel de medios",
     "sidebarOpen": "Abrir panel de medios",
-    "fileInputLabel": "Elegir archivos multimedia para importar",
+    "fileInputLabel": "Elegir archivos multimedia o de subtítulos para importar",
     "status": {
       "pending": "Pendiente",
       "proxy": "Proxy",
@@ -378,7 +378,10 @@
     }
   },
   "captions": {
-    "title": "Subtítulos"
+    "title": "Subtítulos",
+    "empty": "Aún no se han importado subtítulos.",
+    "importUnsupported": "Error al importar subtítulos — \"{name}\" no es un archivo .srt o .vtt",
+    "importNoCues": "Error al importar subtítulos — \"{name}\" no contiene cues legibles"
   },
   "text": {
     "title": "Texto"

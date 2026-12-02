@@ -187,7 +187,7 @@
     "size": "Tamanho",
     "createdAt": "Criado",
     "dropTitle": "Soltar mídia",
-    "acceptedTypes": "Vídeo, Áudio, Imagens",
+    "acceptedTypes": "Vídeo, áudio, imagens, legendas",
     "dropHint": "Soltar arquivos aqui",
     "all": "Tudo",
     "empty": "Solte ou importe mídia",
@@ -195,7 +195,7 @@
     "itemsLabel": "itens",
     "sidebarClose": "Fechar painel de mídia",
     "sidebarOpen": "Abrir painel de mídia",
-    "fileInputLabel": "Escolher arquivos de mídia para importar",
+    "fileInputLabel": "Escolher arquivos de mídia ou legendas para importar",
     "status": {
       "pending": "Pendente",
       "proxy": "Proxy",
@@ -378,7 +378,10 @@
     }
   },
   "captions": {
-    "title": "Legendas"
+    "title": "Legendas",
+    "empty": "Ainda não há legendas importadas.",
+    "importUnsupported": "Falha ao importar legendas — \"{name}\" não é um arquivo .srt ou .vtt",
+    "importNoCues": "Falha ao importar legendas — \"{name}\" não contém cues legíveis"
   },
   "text": {
     "title": "Texto"

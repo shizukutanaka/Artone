@@ -10,6 +10,9 @@ import { color, space, radius, z } from './design-system';
 import { t } from '../i18n/i18n-manager';
 import { getMediaType } from '../media/media-browser';
 
+/** File picker/drop accept list for media plus subtitle sidecar files. */
+export const IMPORT_FILE_ACCEPT = 'video/*,audio/*,image/*,.srt,.vtt';
+
 interface DropZoneProps {
   onFilesDropped: (files: File[]) => void;
   accept?: string;
@@ -29,11 +32,18 @@ interface DropZoneProps {
  * silently diverge (the picker works, the drop is ignored with no error).
  */
 export function acceptsFile(file: File, accept: string): boolean {
-  const types = accept.split(',').map((s) => s.trim()).filter(Boolean);
+  const types = accept.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
   const mimeOk = types.some((tp) =>
     tp.endsWith('/*') ? file.type.startsWith(tp.replace('/*', '/')) : file.type === tp
   );
   if (mimeOk) return true;
+
+  // Extension tokens such as .srt/.vtt are part of the picker accept spec.
+  // Their MIME types are platform-dependent (often empty), so exact extension
+  // matching is required for drag-drop to accept the same files as the picker.
+  const extension = file.name.toLowerCase().match(/\.[^./\\]+$/)?.[0];
+  if (extension && types.includes(extension)) return true;
+
   const category = getMediaType(file.name); // 'video' | 'audio' | 'image' | null
   if (!category) return false;
   return types.includes(`${category}/*`) || types.includes(category);
@@ -41,7 +51,7 @@ export function acceptsFile(file: File, accept: string): boolean {
 
 export const DropZone: React.FC<DropZoneProps> = ({
   onFilesDropped,
-  accept = 'video/*,audio/*,image/*',
+  accept = IMPORT_FILE_ACCEPT,
   children,
 }) => {
   const [isDragging, setIsDragging] = useState(false);

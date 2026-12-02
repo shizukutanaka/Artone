@@ -286,7 +286,7 @@ export const EngineProvider: React.FC<EngineProviderProps> = ({ config, children
         const failed = new Set<File>();
         for (const f of files) {
           try {
-            await app.importMedia(f);
+            await app.importFile(f);
           } catch (e) {
             errors.push(`${f.name}: ${(e as Error).message}`);
             failed.add(f);

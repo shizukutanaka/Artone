@@ -8,9 +8,13 @@ Artone v3 の全変更を記録。
 ## [Unreleased]
 
 ### Added
+- **Mojika が出力する SRT/VTT 字幕を製品の取り込み導線から CaptionManager へ接続** (app/captions/project/i18n)。従来、SRT/VTT parser はテストからしか呼ばれず、ファイル選択・ドラッグ&ドロップの accept も映像/音声/画像だけだった。取り込み accept に `.srt` / `.vtt` を追加し、`ArtoneApp.importFile()` で字幕 sidecar を media import ではなく `CaptionManager` へ振り分けるようにした。字幕はタイムラインの video/audio track へ降格せず、captions パネルには PlaceholderPanel の代わりに取り込んだトラック・時刻・本文を表示する。`Project.captions` を追加し、保存直前に CaptionManager の deep-copy snapshot を同期、project open 時にキュー・style/position・active track・`_trackMaxDuration` を復元する。Mojika の emitter 形状に合わせた SRT/VTT fixture で import → save → restore の往復を固定。テスト 4,863 → 4,872。
+
 - **デスクトップ版 (Electron 殻) を正規の配布形態として追加** (desktop)。`desktop/main.js` は既存の `dist/` を無改変のまま `app://artone/` から配信し、Web 配信と同じ COOP/COEP ヘッダーを付ける (crossOriginIsolated / SharedArrayBuffer を維持)。contextIsolation 有効・nodeIntegration 無効・sandbox 有効・preload なし、新規ウィンドウ拒否 (http/https は `shell.openExternal`)、外部ナビゲーション遮断、single-instance lock。`electron` 45.3.4 / `electron-builder` 26.0.12 を版数固定し `desktop/package-lock.json` で固定。ビルドは Windows=portable / macOS=zip (未署名) / Linux=AppImage。アプリ本体 (HTML/ロジック) とルートの `package.json` は無変更。`.github/workflows/release.yml` は存在しないため CI ジョブは追加していない。
 
 ### Fixed
+- **ダッキングゲインの全サンプル検査が環境次第で 10 秒 timeout になる問題を修正** (tests)。`tests/loudness.test.ts` は 96,000 サンプルに対して 192,000 回の `expect()` を実行しており、現在の実行環境では assertion オーバーヘッドだけでテスト時間制限を超えていた。全サンプルが `(0,1]` に入るという同じ invariant を min/max に集約して2回の assertion で検査する。品質ゲートを緩めず、テスト件数・検査条件は不変。
+
 - **`saveToDB` の `this.db!` と LUT サムネイルの `getContext('2d')!` を解消** (undo/color)。`HistoryManager.saveToDB()` は先頭で `this.db` を確認しつつ、Promise 内で `this.db!` を引き直していた。`await` を挟む間に `close()` が `this.db` を `null` にすると `!` が null を踏む → 接続をローカルに束ね、保存は開いていた接続で完結させた。`LUTManager.generateThumbnail()` の `getContext('2d')!` は、コンテキスト数上限・メモリ逼迫で**本当に null になりうる**ため、明示的な例外へ。動作変更ゼロ (テスト 4,850 件不変・bench PASS)。lint 警告 66 → 64。`nested-sequences.ts` の `clip.sequenceId!` は、欠落時に後続の分岐へ流れる挙動を変えうるため見送り。
 
 - **`merge!` が TypeError になる経路を解消し、`!` 4 件を型で置き換えた** (undo/ai/export)。`HistoryManager.execute()` は `lastCmd.canMergeWith?.(command)` が真なら `lastCmd.merge!(command)` を呼んでいたが、`Command` では `merge` は任意であり、**`canMergeWith` だけ実装して `merge` を欠くコマンドがあると TypeError で落ちる**。`merge` の有無を条件に含めて型を絞った。他は `ai/ai-effects-engine.ts` のヒストグラム面を `DrawSurface` 化、`queue.shift()!` (ai) / `pending.shift()!` (export-queue) を undefined ガードへ。動作変更ゼロ (テスト 4,850 件不変・bench PASS)。lint 警告 70 → 66。

@@ -187,7 +187,7 @@
     "size": "파일 크기",
     "createdAt": "생성일",
     "dropTitle": "미디어 드롭",
-    "acceptedTypes": "동영상, 오디오, 이미지",
+    "acceptedTypes": "동영상, 오디오, 이미지, 자막",
     "dropHint": "파일을 여기에 놓으세요",
     "all": "전체",
     "empty": "미디어를 드롭하거나 가져오기",
@@ -195,7 +195,7 @@
     "itemsLabel": "항목",
     "sidebarClose": "미디어 패널 닫기",
     "sidebarOpen": "미디어 패널 열기",
-    "fileInputLabel": "가져올 미디어 파일 선택",
+    "fileInputLabel": "가져올 미디어 또는 자막 파일 선택",
     "status": {
       "pending": "대기 중",
       "proxy": "프록시",
@@ -378,7 +378,10 @@
     }
   },
   "captions": {
-    "title": "자막"
+    "title": "자막",
+    "empty": "아직 가져온 자막이 없습니다.",
+    "importUnsupported": "자막 가져오기 실패 — \"{name}\"은(는) .srt 또는 .vtt 파일이 아닙니다",
+    "importNoCues": "자막 가져오기 실패 — \"{name}\"에 읽을 수 있는 큐가 없습니다"
   },
   "text": {
     "title": "텍스트"

@@ -15,6 +15,7 @@
 
 import React, { useState, useCallback } from 'react';
 import { ds, color, space, motion, typography } from './design-system';
+import { IMPORT_FILE_ACCEPT } from './drop-zone';
 import { t } from '../i18n/i18n-manager';
 
 export type ExperienceLevel = 'beginner' | 'intermediate' | 'pro';
@@ -295,7 +296,7 @@ export const FirstRunExperience: React.FC<FirstRunProps> = ({ onComplete }) => {
             const input = document.createElement('input');
             input.type = 'file';
             input.multiple = true;
-            input.accept = 'video/*,audio/*,image/*';
+            input.accept = IMPORT_FILE_ACCEPT;
             input.onchange = (e) => {
               const files = Array.from((e.target as HTMLInputElement).files ?? []);
               if (files.length > 0) setMediaFiles(files);

@@ -308,6 +308,36 @@ describe('ColorGradingEngine — exportGrade / importGrade', () => {
   it('REGRESSION: importGrade rejects grade with non-array nodes (no opaque Map error)', () => {
     expect(() => engine.importGrade('{"grade":{"name":"X","nodes":{}}}')).toThrow(/Invalid grade file/i);
   });
+
+  it('REGRESSION: importGrade rejects JSON null root with a clear error (not raw TypeError)', () => {
+    expect(() => engine.importGrade('null')).toThrow(/Invalid grade file/i);
+  });
+
+  it('REGRESSION: importGrade rejects non-object JSON root (array, number) with a clear error', () => {
+    expect(() => engine.importGrade('[1,2,3]')).toThrow(/Invalid grade file/i);
+    expect(() => engine.importGrade('42')).toThrow(/Invalid grade file/i);
+  });
+
+  it('REGRESSION: importGrade rejects nodes entries that are not [id, node] pairs', () => {
+    // Entry is a bare number — new Map() would throw a raw TypeError before the fix
+    expect(() => engine.importGrade('{"grade":{"name":"X","nodes":[123]}}')).toThrow(
+      /Invalid grade file.*\[id, node\]/i
+    );
+  });
+
+  it('REGRESSION: importGrade rejects nodes entries whose node is not an object', () => {
+    expect(() => engine.importGrade('{"grade":{"name":"X","nodes":[["node1",42]]}}')).toThrow(
+      /Invalid grade file.*\[id, node\]/i
+    );
+    expect(() => engine.importGrade('{"grade":{"name":"X","nodes":[["node1",null]]}}')).toThrow(
+      /Invalid grade file.*\[id, node\]/i
+    );
+  });
+
+  it('REGRESSION: importGrade rejects nodes entries with wrong length or non-string id', () => {
+    expect(() => engine.importGrade('{"grade":{"name":"X","nodes":[[1,{}]]}}')).toThrow(/Invalid grade file/i);
+    expect(() => engine.importGrade('{"grade":{"name":"X","nodes":[["onlyid"]]}}')).toThrow(/Invalid grade file/i);
+  });
 });
 
 // ─── applyWheels (CPU math) ───────────────────────────────────

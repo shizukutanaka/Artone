@@ -1114,6 +1114,10 @@ export class ColorGradingEngine {
       throw new Error(`Invalid grade file: ${(err as Error).message}`);
     }
 
+    if (data === null || typeof data !== 'object') {
+      throw new Error('Invalid grade file: root must be a JSON object');
+    }
+
     const gradeData = (data as { grade?: unknown }).grade;
     if (!gradeData || typeof gradeData !== 'object') {
       throw new Error('Invalid grade file: missing "grade" object');
@@ -1121,6 +1125,17 @@ export class ColorGradingEngine {
     const nodes = (gradeData as { nodes?: unknown }).nodes;
     if (!Array.isArray(nodes)) {
       throw new Error('Invalid grade file: "grade.nodes" must be an array of [id, node] entries');
+    }
+    for (const entry of nodes) {
+      if (
+        !Array.isArray(entry) ||
+        entry.length !== 2 ||
+        typeof entry[0] !== 'string' ||
+        entry[1] === null ||
+        typeof entry[1] !== 'object'
+      ) {
+        throw new Error('Invalid grade file: "grade.nodes" must be an array of [id, node] entries');
+      }
     }
 
     const grade: ColorGrade = {

@@ -694,3 +694,112 @@ describe('REGRESSION: renderCaption() with empty text does not call fillRect(-In
     }
   });
 });
+
+// ─── REGRESSION: restoreTracks input normalization ───────────────────────────
+describe('REGRESSION: restoreTracks() entry-point normalization', () => {
+  let cm: CaptionManager;
+  beforeEach(() => { cm = makeManager(); });
+
+  // Project files are external input: times may arrive string-typed or
+  // non-finite, and ids may collide. Fixtures below intentionally violate
+  // the Caption type to model that.
+  function rawCaption(overrides: Record<string, unknown>): Record<string, unknown> {
+    return { id: 'cap-1', startTime: 0, endTime: 2, text: 'x', ...overrides };
+  }
+  function rawTrack(overrides: Record<string, unknown>): Record<string, unknown> {
+    return { id: 'trk-1', name: 'T', language: 'ja', captions: [], ...overrides };
+  }
+  function restore(tracks: Record<string, unknown>[]): void {
+    cm.restoreTracks(tracks as never);
+  }
+
+  it('duplicate track ids keep both tracks with distinct ids (no silent overwrite)', () => {
+    // Before fix: the second track overwrote the first in the internal Map,
+    // silently discarding the first track's captions on project load.
+    restore([
+      rawTrack({ id: 'dup', name: 'First', captions: [rawCaption({ text: 'A' })] }),
+      rawTrack({ id: 'dup', name: 'Second', captions: [rawCaption({ text: 'B' })] }),
+    ]);
+    const tracks = cm.getAllTracks();
+    expect(tracks).toHaveLength(2);
+    expect(tracks[0].id).not.toBe(tracks[1].id);
+    expect(tracks[0].id).toBe('dup'); // first occurrence keeps its id
+    const texts = tracks.flatMap((t) => t.captions.map((c) => c.text)).sort();
+    expect(texts).toEqual(['A', 'B']);
+  });
+
+  it('string-typed times are dropped', () => {
+    // JSON round-trips through other tools can produce "1"/"2" strings;
+    // keeping them corrupts sorting and timecode math downstream.
+    restore([
+      rawTrack({
+        captions: [
+          rawCaption({ id: 'good', startTime: 0, endTime: 2 }),
+          rawCaption({ id: 'bad', startTime: '1', endTime: '2' }),
+        ],
+      }),
+    ]);
+    const captions = cm.getAllTracks()[0].captions;
+    expect(captions).toHaveLength(1);
+    expect(captions[0].id).toBe('good');
+  });
+
+  it('Infinity/NaN times are dropped and exportSRT emits no NaN', () => {
+    // Before fix: NaN failed the endTime>startTime check but Infinity passed,
+    // and exportSRT wrote literal "NaN:NaN:NaN,NaN" timecodes.
+    restore([
+      rawTrack({
+        captions: [
+          rawCaption({ id: 'good', startTime: 0, endTime: 2 }),
+          rawCaption({ id: 'inf', startTime: 0, endTime: Infinity }),
+          rawCaption({ id: 'neg-inf', startTime: -Infinity, endTime: 5 }),
+          rawCaption({ id: 'nan', startTime: NaN, endTime: 5 }),
+        ],
+      }),
+    ]);
+    const track = cm.getAllTracks()[0];
+    expect(track.captions).toHaveLength(1);
+    expect(track.captions[0].id).toBe('good');
+    const srt = cm.exportSRT(track.id);
+    expect(srt).not.toContain('NaN');
+    expect(srt).not.toContain('Infinity');
+  });
+
+  it('duplicate caption ids are uniquified so deleteCaption removes only one', () => {
+    // Before fix: deleteCaption(id) filters out every caption with that id,
+    // so deleting one of two colliding captions removed both.
+    restore([
+      rawTrack({
+        captions: [
+          rawCaption({ id: 'dup', startTime: 0, endTime: 1, text: 'first' }),
+          rawCaption({ id: 'dup', startTime: 2, endTime: 3, text: 'second' }),
+        ],
+      }),
+    ]);
+    const track = cm.getAllTracks()[0];
+    expect(track.captions).toHaveLength(2);
+    expect(track.captions[0].id).not.toBe(track.captions[1].id);
+    cm.deleteCaption(track.id, track.captions[0].id);
+    const remaining = cm.getAllTracks()[0].captions;
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].text).toBe('second');
+  });
+
+  it('well-formed input restores exactly as before (ids and times preserved)', () => {
+    restore([
+      rawTrack({
+        id: 'track-a',
+        captions: [
+          rawCaption({ id: 'c2', startTime: 5, endTime: 6 }),
+          rawCaption({ id: 'c1', startTime: 0, endTime: 2 }),
+        ],
+      }),
+    ]);
+    const track = cm.getAllTracks()[0];
+    expect(track.id).toBe('track-a');
+    expect(track.captions.map((c) => c.id)).toEqual(['c1', 'c2']); // sorted by startTime
+    expect(track.captions[0].startTime).toBe(0);
+    expect(track.captions[0].endTime).toBe(2);
+    expect(track.captions[1].startTime).toBe(5);
+  });
+});

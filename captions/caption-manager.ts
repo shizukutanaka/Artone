@@ -370,30 +370,54 @@ export class CaptionManager {
    * Captions are deep-copied, sorted, and normalized with default style/position
    * values; malformed non-positive-duration cues are dropped using the same rule
    * as addCaption(). Track ids are preserved because project files may reference
-   * them in future integrations.
+   * them in future integrations. Duplicate track/caption ids are reassigned to
+   * fresh UUIDs so no data is silently overwritten or mass-deleted.
    */
   restoreTracks(tracks: CaptionTrack[]): void {
     this.tracks.clear();
     this.activeTrackId = null;
     this._trackMaxDuration.clear();
 
+    // Track ids must be unique: a duplicate id would overwrite the earlier
+    // track in the Map and silently discard all of its captions.
+    const usedTrackIds = new Set<string>();
+
     for (const track of tracks) {
       if (!track || typeof track !== 'object') continue;
       const sourceCaptions = Array.isArray(track.captions) ? track.captions : [];
+      // Caption ids must be unique within a track: deleteCaption(id) removes
+      // every caption carrying that id, so duplicates would mass-delete.
+      const usedCaptionIds = new Set<string>();
       const captions = sourceCaptions
-        .filter((caption) => caption && caption.endTime > caption.startTime)
-        .map((caption) => ({
-          ...caption,
-          id: typeof caption.id === 'string' && caption.id ? caption.id : crypto.randomUUID(),
-          text: typeof caption.text === 'string' ? caption.text : '',
-          style: { ...DEFAULT_STYLE, ...caption.style },
-          position: { ...DEFAULT_POSITION, ...caption.position },
-          layer: typeof caption.layer === 'number' ? caption.layer : 0,
-        }))
+        // startTime/endTime must both be finite numbers — non-numeric (e.g.
+        // string-typed) or non-finite (NaN/Infinity) times corrupt sorting
+        // and make exporters emit broken timecodes like NaN:NaN:NaN,NaN.
+        .filter((caption) =>
+          caption &&
+          typeof caption.startTime === 'number' && Number.isFinite(caption.startTime) &&
+          typeof caption.endTime === 'number' && Number.isFinite(caption.endTime) &&
+          caption.endTime > caption.startTime
+        )
+        .map((caption) => {
+          let id = typeof caption.id === 'string' && caption.id ? caption.id : crypto.randomUUID();
+          while (usedCaptionIds.has(id)) id = crypto.randomUUID();
+          usedCaptionIds.add(id);
+          return {
+            ...caption,
+            id,
+            text: typeof caption.text === 'string' ? caption.text : '',
+            style: { ...DEFAULT_STYLE, ...caption.style },
+            position: { ...DEFAULT_POSITION, ...caption.position },
+            layer: typeof caption.layer === 'number' ? caption.layer : 0,
+          };
+        })
         .sort((a, b) => a.startTime - b.startTime);
+      let trackId = typeof track.id === 'string' && track.id ? track.id : crypto.randomUUID();
+      while (usedTrackIds.has(trackId)) trackId = crypto.randomUUID();
+      usedTrackIds.add(trackId);
       const restored: CaptionTrack = {
         ...track,
-        id: typeof track.id === 'string' && track.id ? track.id : crypto.randomUUID(),
+        id: trackId,
         name: typeof track.name === 'string' ? track.name : '',
         language: typeof track.language === 'string' ? track.language : 'ja',
         captions,

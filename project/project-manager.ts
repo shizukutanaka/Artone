@@ -187,6 +187,263 @@ const DEFAULT_SETTINGS: ProjectSettings = {
 /** Current project file schema version. Bump when the on-disk shape changes. */
 export const PROJECT_SCHEMA_VERSION = 1;
 
+type UnknownRecord = Record<string, unknown>;
+
+/**
+ * Check whether a value is a plain object-like record rather than an array,
+ * null, or a primitive.
+ *
+ * @param value  Value of unknown shape.
+ * @returns      True when the value can be treated as a keyed object.
+ */
+function isRecord(value: unknown): value is UnknownRecord {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Check whether a value is a finite JavaScript number.
+ *
+ * @param value  Value of unknown shape.
+ * @returns      True when the value is numeric and neither NaN nor infinite.
+ */
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+/**
+ * Check whether a value is a finite positive JavaScript number.
+ *
+ * @param value  Value of unknown shape.
+ * @returns      True when the value is numeric, finite, and greater than zero.
+ */
+function isPositiveFiniteNumber(value: unknown): value is number {
+  return isFiniteNumber(value) && value > 0;
+}
+
+/**
+ * Check whether a value is a finite non-negative JavaScript number.
+ *
+ * @param value  Value of unknown shape.
+ * @returns      True when the value is numeric, finite, and at least zero.
+ */
+function isNonNegativeFiniteNumber(value: unknown): value is number {
+  return isFiniteNumber(value) && value >= 0;
+}
+
+/**
+ * Normalise an entity identifier, replacing missing or empty identifiers with
+ * a fresh UUID rather than letting a malformed value through.
+ *
+ * @param value  Candidate identifier from an untrusted project file.
+ * @returns      The original non-empty string or a fresh UUID.
+ */
+function normalizeEntityId(value: unknown): string {
+  return typeof value === 'string' && value.length > 0 ? value : crypto.randomUUID();
+}
+
+/**
+ * Normalise project settings field-by-field so corrupt numeric or enum values
+ * cannot poison rendering, audio, or export pipelines.
+ *
+ * @param input  Untrusted settings value from a project file.
+ * @returns      Settings satisfying the ProjectSettings contract.
+ */
+function normalizeSettings(input: unknown): ProjectSettings {
+  const s = isRecord(input) ? input : {};
+  return {
+    width: isPositiveFiniteNumber(s.width) ? s.width : DEFAULT_SETTINGS.width,
+    height: isPositiveFiniteNumber(s.height) ? s.height : DEFAULT_SETTINGS.height,
+    fps: isPositiveFiniteNumber(s.fps) ? s.fps : DEFAULT_SETTINGS.fps,
+    sampleRate: isPositiveFiniteNumber(s.sampleRate) ? s.sampleRate : DEFAULT_SETTINGS.sampleRate,
+    colorSpace:
+      s.colorSpace === 'rec709' || s.colorSpace === 'rec2020' || s.colorSpace === 'dci-p3'
+        ? s.colorSpace
+        : DEFAULT_SETTINGS.colorSpace,
+    bitDepth:
+      s.bitDepth === 8 || s.bitDepth === 10 || s.bitDepth === 12
+        ? s.bitDepth
+        : DEFAULT_SETTINGS.bitDepth,
+  };
+}
+
+/**
+ * Normalise one timeline track, discarding non-object entries entirely.
+ *
+ * @param input  Untrusted track entry.
+ * @returns      A valid track, or null when the entry is not an object.
+ */
+function normalizeTrack(input: unknown): TrackData | null {
+  if (!isRecord(input)) {
+    return null;
+  }
+  return {
+    id: normalizeEntityId(input.id),
+    name: typeof input.name === 'string' ? input.name : '',
+    type: input.type === 'video' || input.type === 'audio' ? input.type : 'video',
+    height: isFiniteNumber(input.height) ? input.height : 0,
+    muted: input.muted === true,
+    locked: input.locked === true,
+  };
+}
+
+/**
+ * Normalise a clip transform, defaulting spatial values to identity values
+ * when individual fields are missing or non-finite.
+ *
+ * @param input  Untrusted transform value.
+ * @returns      A transform satisfying the ClipData contract.
+ */
+function normalizeTransform(input: unknown): ClipData['transform'] {
+  const t = isRecord(input) ? input : {};
+  return {
+    x: isFiniteNumber(t.x) ? t.x : 0,
+    y: isFiniteNumber(t.y) ? t.y : 0,
+    scaleX: isFiniteNumber(t.scaleX) ? t.scaleX : 1,
+    scaleY: isFiniteNumber(t.scaleY) ? t.scaleY : 1,
+    rotation: isFiniteNumber(t.rotation) ? t.rotation : 0,
+    opacity: isFiniteNumber(t.opacity) ? t.opacity : 1,
+  };
+}
+
+/**
+ * Normalise one timeline clip, discarding non-object entries and replacing
+ * malformed scalar fields with safe neutral values.
+ *
+ * @param input  Untrusted clip entry.
+ * @returns      A valid clip, or null when the entry is not an object.
+ */
+function normalizeClip(input: unknown): ClipData | null {
+  if (!isRecord(input)) {
+    return null;
+  }
+  return {
+    id: typeof input.id === 'string' ? input.id : crypto.randomUUID(),
+    trackId: typeof input.trackId === 'string' ? input.trackId : '',
+    mediaId: typeof input.mediaId === 'string' ? input.mediaId : '',
+    startTime: isFiniteNumber(input.startTime) ? input.startTime : 0,
+    duration: isFiniteNumber(input.duration) ? input.duration : 0,
+    mediaIn: isFiniteNumber(input.mediaIn) ? input.mediaIn : 0,
+    mediaOut: isFiniteNumber(input.mediaOut) ? input.mediaOut : 0,
+    transform: normalizeTransform(input.transform),
+    effects: Array.isArray(input.effects)
+      ? (input.effects.filter(isRecord) as unknown as EffectData[])
+      : [],
+  };
+}
+
+/**
+ * Normalise one media reference, dropping non-object entries and omitting
+ * optional metadata unless it is numerically valid.
+ *
+ * @param input  Untrusted media entry.
+ * @returns      A valid media reference, or null when the entry is not an object.
+ */
+function normalizeMediaReference(input: unknown): MediaReference | null {
+  if (!isRecord(input)) {
+    return null;
+  }
+  const media: MediaReference = {
+    id: normalizeEntityId(input.id),
+    name: typeof input.name === 'string' ? input.name : '',
+    type: input.type === 'video' || input.type === 'audio' || input.type === 'image' ? input.type : 'video',
+    path: typeof input.path === 'string' ? input.path : '',
+    duration: isFiniteNumber(input.duration) ? input.duration : 0,
+    size: isFiniteNumber(input.size) ? input.size : 0,
+    hash: typeof input.hash === 'string' ? input.hash : '',
+  };
+  if (isFiniteNumber(input.width)) {
+    media.width = input.width;
+  }
+  if (isFiniteNumber(input.height)) {
+    media.height = input.height;
+  }
+  if (isFiniteNumber(input.fps)) {
+    media.fps = input.fps;
+  }
+  if (isFiniteNumber(input.sampleRate)) {
+    media.sampleRate = input.sampleRate;
+  }
+  if (isFiniteNumber(input.channels)) {
+    media.channels = input.channels;
+  }
+  return media;
+}
+
+/**
+ * Normalise one marker, discarding non-object entries and replacing malformed
+ * scalar or enum fields with safe defaults.
+ *
+ * @param input  Untrusted marker entry.
+ * @returns      A valid marker, or null when the entry is not an object.
+ */
+function normalizeMarker(input: unknown): Marker | null {
+  if (!isRecord(input)) {
+    return null;
+  }
+  return {
+    id: normalizeEntityId(input.id),
+    time: isFiniteNumber(input.time) ? input.time : 0,
+    name: typeof input.name === 'string' ? input.name : '',
+    color: typeof input.color === 'string' ? input.color : '',
+    type: input.type === 'standard' || input.type === 'chapter' || input.type === 'todo' ? input.type : 'standard',
+    notes: typeof input.notes === 'string' ? input.notes : '',
+  };
+}
+
+/**
+ * Normalise an array-like collection element-by-element, dropping entries the
+ * element normaliser rejects while preserving the order of usable entries.
+ *
+ * @param input      Untrusted collection value.
+ * @param normalize  Element normaliser returning null for entries to drop.
+ * @returns          Normalised elements only.
+ */
+function normalizeObjectArray<T>(input: unknown, normalize: (item: unknown) => T | null): T[] {
+  if (!Array.isArray(input)) {
+    return [];
+  }
+  const normalized: T[] = [];
+  for (const item of input) {
+    const value = normalize(item);
+    if (value !== null) {
+      normalized.push(value);
+    }
+  }
+  return normalized;
+}
+
+/**
+ * Normalise timeline data and its owned track/clip collections.
+ *
+ * @param input  Untrusted timeline value.
+ * @returns      Timeline data satisfying the TimelineData contract.
+ */
+function normalizeTimeline(input: unknown): TimelineData {
+  const t = isRecord(input) ? input : {};
+  return {
+    tracks: normalizeObjectArray(t.tracks, normalizeTrack),
+    clips: normalizeObjectArray(t.clips, normalizeClip),
+    duration: isNonNegativeFiniteNumber(t.duration) ? t.duration : 0,
+    playhead: isNonNegativeFiniteNumber(t.playhead) ? t.playhead : 0,
+  };
+}
+
+/**
+ * Normalise project metadata, retaining only string tag entries.
+ *
+ * @param input  Untrusted metadata value.
+ * @returns      Metadata satisfying the Project metadata contract.
+ */
+function normalizeMetadata(input: unknown): Project['metadata'] {
+  const m = isRecord(input) ? input : {};
+  return {
+    author: typeof m.author === 'string' ? m.author : '',
+    description: typeof m.description === 'string' ? m.description : '',
+    tags: Array.isArray(m.tags) ? m.tags.filter((tag): tag is string => typeof tag === 'string') : [],
+    thumbnail: typeof m.thumbnail === 'string' ? m.thumbnail : undefined,
+  };
+}
+
 /**
  * Normalise a loaded/imported project to the current schema.
  *
@@ -195,6 +452,9 @@ export const PROJECT_SCHEMA_VERSION = 1;
  *   defaults so they stay loadable.
  * - Files written by a NEWER app (schemaVersion ahead of this build) are
  *   refused with a clear error instead of being silently misread.
+ * - Malformed collections are repaired element-by-element: non-object entries
+ *   are dropped while malformed fields in otherwise usable entries are reset
+ *   to neutral defaults.
  * - Forward-only migrations (v1→v2…) slot in as the schema evolves.
  *
  * @param raw  Parsed project data of unknown vintage/shape.
@@ -204,7 +464,7 @@ export function migrateProject(raw: unknown): Project {
   if (!raw || typeof raw !== 'object') {
     throw new Error('Invalid project file: expected an object');
   }
-  const p = raw as Partial<Project> & { schemaVersion?: number };
+  const p = raw as UnknownRecord;
   const fileSchema = typeof p.schemaVersion === 'number' ? p.schemaVersion : 1;
   if (fileSchema > PROJECT_SCHEMA_VERSION) {
     throw new Error(
@@ -214,31 +474,19 @@ export function migrateProject(raw: unknown): Project {
 
   // Backfill structure so a project from an older build stays usable. As the
   // schema grows, forward-only migration steps keyed on fileSchema go here.
-  const t = p.timeline ?? ({} as Partial<TimelineData>);
-  const m = p.metadata ?? ({} as Project['metadata']);
   return {
     id: typeof p.id === 'string' ? p.id : crypto.randomUUID(),
     name: typeof p.name === 'string' ? p.name : 'Untitled',
-    created: typeof p.created === 'number' ? p.created : Date.now(),
-    modified: typeof p.modified === 'number' ? p.modified : Date.now(),
-    version: typeof p.version === 'number' ? p.version : 1,
+    created: isFiniteNumber(p.created) ? p.created : Date.now(),
+    modified: isFiniteNumber(p.modified) ? p.modified : Date.now(),
+    version: isFiniteNumber(p.version) ? p.version : 1,
     schemaVersion: PROJECT_SCHEMA_VERSION,
-    settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) },
-    timeline: {
-      tracks: Array.isArray(t.tracks) ? t.tracks : [],
-      clips: Array.isArray(t.clips) ? t.clips : [],
-      duration: typeof t.duration === 'number' ? t.duration : 0,
-      playhead: typeof t.playhead === 'number' ? t.playhead : 0,
-    },
-    media: Array.isArray(p.media) ? p.media : [],
-    markers: Array.isArray(p.markers) ? p.markers : [],
-    captions: Array.isArray(p.captions) ? p.captions : [],
-    metadata: {
-      author: typeof m.author === 'string' ? m.author : '',
-      description: typeof m.description === 'string' ? m.description : '',
-      tags: Array.isArray(m.tags) ? m.tags : [],
-      thumbnail: m.thumbnail,
-    },
+    settings: normalizeSettings(p.settings),
+    timeline: normalizeTimeline(p.timeline),
+    media: normalizeObjectArray(p.media, normalizeMediaReference),
+    markers: normalizeObjectArray(p.markers, normalizeMarker),
+    captions: Array.isArray(p.captions) ? (p.captions as CaptionTrack[]) : [],
+    metadata: normalizeMetadata(p.metadata),
   };
 }
 

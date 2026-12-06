@@ -561,6 +561,69 @@ describe('subscribe()', () => {
 // Schema versioning / migration (10-year backward & forward compat)
 // ============================================================
 
+const COMPLETE_VALID_PROJECT = {
+  id: 'project-1',
+  name: 'Complete',
+  created: 1000,
+  modified: 2000,
+  version: 7,
+  schemaVersion: PROJECT_SCHEMA_VERSION,
+  settings: {
+    width: 3840,
+    height: 2160,
+    fps: 60,
+    sampleRate: 96000,
+    colorSpace: 'rec2020',
+    bitDepth: 10,
+  },
+  timeline: {
+    tracks: [
+      { id: 'v1', name: 'Video 1', type: 'video', height: 80, muted: false, locked: true },
+    ],
+    clips: [
+      {
+        id: 'clip-1',
+        trackId: 'v1',
+        mediaId: 'media-1',
+        startTime: 1,
+        duration: 5,
+        mediaIn: 2,
+        mediaOut: 7,
+        transform: { x: 10, y: 20, scaleX: 2, scaleY: 0.5, rotation: 45, opacity: 0.8 },
+        effects: [{ id: 'fx-1', type: 'blur', enabled: true, params: { amount: 3 } }],
+      },
+    ],
+    duration: 20,
+    playhead: 4,
+  },
+  media: [
+    {
+      id: 'media-1',
+      name: 'video.mp4',
+      type: 'video',
+      path: '/media/video.mp4',
+      duration: 60,
+      width: 3840,
+      height: 2160,
+      fps: 60,
+      sampleRate: 48000,
+      channels: 2,
+      size: 1024,
+      hash: 'abc',
+    },
+  ],
+  markers: [
+    { id: 'marker-1', time: 3, name: 'Chapter', color: '#fff', type: 'chapter', notes: 'note' },
+  ],
+  captions: [],
+  metadata: {
+    author: 'author',
+    description: 'description',
+    tags: ['tag-a', 'tag-b'],
+    thumbnail: 'data:image/png;base64,abc',
+  },
+};
+
 describe('migrateProject() — version evolution', () => {
   it('stamps the current schema version on a normalised project', () => {
     const p = migrateProject({ id: 'x', name: 'N', timeline: { tracks: [], clips: [] } });
@@ -602,6 +665,176 @@ describe('migrateProject() — version evolution', () => {
   it('treats a missing schemaVersion as v1 (legacy files)', () => {
     const p = migrateProject({ id: 'x', name: 'N' });
     expect(p.schemaVersion).toBe(PROJECT_SCHEMA_VERSION);
+  });
+
+  it('passes a complete valid project through unchanged', () => {
+    expect(migrateProject(COMPLETE_VALID_PROJECT)).toEqual(COMPLETE_VALID_PROJECT);
+  });
+
+  it('REGRESSION: normalises corrupt settings and scalar project/timeline fields', () => {
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(123456789);
+    try {
+      const p = migrateProject({
+        created: NaN,
+        modified: Infinity,
+        version: 'not-a-number',
+        settings: {
+          width: '1920',
+          height: -1080,
+          fps: NaN,
+          sampleRate: Infinity,
+          colorSpace: 'srgb',
+          bitDepth: 16,
+        },
+        timeline: { tracks: [], clips: [], duration: Infinity, playhead: -1 },
+      });
+
+      expect(p.settings).toEqual({
+        width: 1920,
+        height: 1080,
+        fps: 30,
+        sampleRate: 48000,
+        colorSpace: 'rec709',
+        bitDepth: 8,
+      });
+      expect(p.created).toBe(123456789);
+      expect(p.modified).toBe(123456789);
+      expect(p.version).toBe(1);
+      expect(p.timeline.duration).toBe(0);
+      expect(p.timeline.playhead).toBe(0);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('REGRESSION: drops malformed track elements and normalises corrupt track fields', () => {
+    const validTrack = { id: 'a1', name: 'Audio 1', type: 'audio', height: 50, muted: true, locked: false };
+    const p = migrateProject({
+      timeline: {
+        tracks: [
+          null,
+          'track-as-string',
+          { id: 42, name: 99, type: 'subtitle', height: '80', muted: 1, locked: true },
+          validTrack,
+        ],
+        clips: [],
+      },
+    });
+
+    expect(p.timeline.tracks).toHaveLength(2);
+    const repaired = p.timeline.tracks[0];
+    expect(typeof repaired.id).toBe('string');
+    expect(repaired.id.length).toBeGreaterThan(0);
+    expect(repaired).toMatchObject({ name: '', type: 'video', height: 0, muted: false, locked: true });
+    expect(p.timeline.tracks[1]).toEqual(validTrack);
+  });
+
+  it('REGRESSION: drops malformed clip elements and normalises corrupt clip fields', () => {
+    const validEffect = { id: 'fx-1', type: 'blur', enabled: true, params: { amount: 3 } };
+    const p = migrateProject({
+      timeline: {
+        tracks: [],
+        clips: [
+          null,
+          7,
+          {
+            id: 123,
+            trackId: 456,
+            mediaId: {},
+            startTime: '0',
+            duration: Infinity,
+            mediaIn: NaN,
+            mediaOut: undefined,
+            transform: {
+              x: NaN,
+              y: '20',
+              scaleX: Infinity,
+              scaleY: null,
+              rotation: '45',
+              opacity: '0.8',
+            },
+            effects: [null, 'effect-as-string', validEffect],
+          },
+          { id: 'clip-2', effects: 'not-an-array' },
+        ],
+      },
+    });
+
+    expect(p.timeline.clips).toHaveLength(2);
+    const repaired = p.timeline.clips[0];
+    expect(typeof repaired.id).toBe('string');
+    expect(repaired.id.length).toBeGreaterThan(0);
+    expect(repaired.trackId).toBe('');
+    expect(repaired.mediaId).toBe('');
+    expect(repaired.startTime).toBe(0);
+    expect(repaired.duration).toBe(0);
+    expect(repaired.mediaIn).toBe(0);
+    expect(repaired.mediaOut).toBe(0);
+    expect(repaired.transform).toEqual({ x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1 });
+    expect(repaired.effects).toEqual([validEffect]);
+    expect(p.timeline.clips[1].effects).toEqual([]);
+  });
+
+  it('REGRESSION: drops malformed media elements and normalises corrupt media fields', () => {
+    const p = migrateProject({
+      media: [
+        null,
+        12,
+        {
+          id: 99,
+          name: null,
+          type: 'subtitle',
+          path: false,
+          duration: Infinity,
+          size: NaN,
+          hash: [],
+          width: NaN,
+          height: 1080,
+          fps: '30',
+          sampleRate: 48000,
+          channels: Infinity,
+        },
+      ],
+    });
+
+    expect(p.media).toHaveLength(1);
+    const repaired = p.media[0];
+    expect(typeof repaired.id).toBe('string');
+    expect(repaired.id.length).toBeGreaterThan(0);
+    expect(repaired).toMatchObject({
+      name: '',
+      type: 'video',
+      path: '',
+      duration: 0,
+      size: 0,
+      hash: '',
+      height: 1080,
+      sampleRate: 48000,
+    });
+    expect(repaired).not.toHaveProperty('width');
+    expect(repaired).not.toHaveProperty('fps');
+    expect(repaired).not.toHaveProperty('channels');
+  });
+
+  it('REGRESSION: drops malformed marker elements and normalises corrupt marker fields', () => {
+    const p = migrateProject({
+      markers: [
+        null,
+        5,
+        { id: 0, time: Infinity, name: null, color: 42, type: 'section', notes: false },
+      ],
+    });
+
+    expect(p.markers).toHaveLength(1);
+    const repaired = p.markers[0];
+    expect(typeof repaired.id).toBe('string');
+    expect(repaired.id.length).toBeGreaterThan(0);
+    expect(repaired).toMatchObject({ time: 0, name: '', color: '', type: 'standard', notes: '' });
+  });
+
+  it('REGRESSION: keeps only string entries in metadata.tags', () => {
+    const p = migrateProject({ metadata: { tags: ['keep', 42, null, 'also-keep', {}, false] } });
+    expect(p.metadata.tags).toEqual(['keep', 'also-keep']);
   });
 });
 

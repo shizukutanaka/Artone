@@ -10,7 +10,7 @@
  * @version 1.0.0
  */
 import { createLogger } from '../app/logger';
-import type { CaptionTrack } from '../captions/caption-manager';
+import type { Caption, CaptionTrack } from '../captions/caption-manager';
 
 const log = createLogger('ProjectManager');
 
@@ -391,6 +391,57 @@ function normalizeMarker(input: unknown): Marker | null {
 }
 
 /**
+ * Normalise one caption cue, dropping entries whose timing cannot produce a
+ * positive finite-duration cue. Style and position defaults are intentionally
+ * left to CaptionManager.restoreTracks(); migration only guarantees object
+ * shapes so restoration can merge its defaults safely.
+ *
+ * @param input  Untrusted caption entry.
+ * @returns      A structurally valid caption, or null when it must be dropped.
+ */
+function normalizeCaption(input: unknown): Caption | null {
+  if (!isRecord(input)) {
+    return null;
+  }
+  if (!isFiniteNumber(input.startTime) || !isFiniteNumber(input.endTime) || input.endTime <= input.startTime) {
+    return null;
+  }
+  const caption: Caption = {
+    id: normalizeEntityId(input.id),
+    startTime: input.startTime,
+    endTime: input.endTime,
+    text: typeof input.text === 'string' ? input.text : '',
+    style: (isRecord(input.style) ? input.style : {}) as unknown as Caption['style'],
+    position: (isRecord(input.position) ? input.position : {}) as unknown as Caption['position'],
+    layer: isFiniteNumber(input.layer) ? input.layer : 0,
+  };
+  if (typeof input.speakerId === 'string') {
+    caption.speakerId = input.speakerId;
+  }
+  return caption;
+}
+
+/**
+ * Normalise one caption track, including its nested caption collection.
+ *
+ * @param input  Untrusted caption track entry.
+ * @returns      A valid caption track, or null when the entry is not an object.
+ */
+function normalizeCaptionTrack(input: unknown): CaptionTrack | null {
+  if (!isRecord(input)) {
+    return null;
+  }
+  return {
+    id: normalizeEntityId(input.id),
+    name: typeof input.name === 'string' ? input.name : '',
+    language: typeof input.language === 'string' ? input.language : 'ja',
+    captions: normalizeObjectArray(input.captions, normalizeCaption),
+    default: input.default === true,
+    forced: input.forced === true,
+  };
+}
+
+/**
  * Normalise an array-like collection element-by-element, dropping entries the
  * element normaliser rejects while preserving the order of usable entries.
  *
@@ -485,7 +536,7 @@ export function migrateProject(raw: unknown): Project {
     timeline: normalizeTimeline(p.timeline),
     media: normalizeObjectArray(p.media, normalizeMediaReference),
     markers: normalizeObjectArray(p.markers, normalizeMarker),
-    captions: Array.isArray(p.captions) ? (p.captions as CaptionTrack[]) : [],
+    captions: normalizeObjectArray(p.captions, normalizeCaptionTrack),
     metadata: normalizeMetadata(p.metadata),
   };
 }

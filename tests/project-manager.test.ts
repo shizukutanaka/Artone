@@ -832,6 +832,160 @@ describe('migrateProject() — version evolution', () => {
     expect(repaired).toMatchObject({ time: 0, name: '', color: '', type: 'standard', notes: '' });
   });
 
+  it('REGRESSION: drops malformed caption tracks and normalises corrupt track fields', () => {
+    const validTrack = {
+      id: 'track-valid',
+      name: 'Japanese',
+      language: 'ja',
+      captions: [],
+      default: true,
+      forced: false,
+    };
+    const p = migrateProject({
+      captions: [
+        null,
+        'track-as-string',
+        42,
+        {
+          id: 99,
+          name: null,
+          language: 42,
+          captions: 'not-an-array',
+          default: 1,
+          forced: true,
+        },
+        validTrack,
+      ],
+    });
+
+    expect(p.captions).toHaveLength(2);
+    const repaired = p.captions[0];
+    expect(typeof repaired.id).toBe('string');
+    expect(repaired.id.length).toBeGreaterThan(0);
+    expect(repaired).toEqual({
+      id: repaired.id,
+      name: '',
+      language: 'ja',
+      captions: [],
+      default: false,
+      forced: true,
+    });
+    expect(p.captions[1]).toEqual(validTrack);
+  });
+
+  it('REGRESSION: drops malformed caption cues and normalises corrupt caption fields', () => {
+    const validStyle = { fontFamily: 'Arial', fontSize: 48 };
+    const validPosition = { x: 50, y: 90 };
+    const p = migrateProject({
+      captions: [
+        {
+          id: 'track-1',
+          captions: [
+            null,
+            'caption-as-string',
+            42,
+            { id: 'string-start', startTime: '1', endTime: 2 },
+            { id: 'infinite-end', startTime: 1, endTime: Infinity },
+            { id: 'zero-duration', startTime: 2, endTime: 2 },
+            { id: 'negative-duration', startTime: 3, endTime: 2 },
+            {
+              id: 123,
+              startTime: 1,
+              endTime: 3,
+              text: 42,
+              style: null,
+              position: 'invalid',
+              layer: NaN,
+              speakerId: 99,
+            },
+            {
+              id: 'caption-valid',
+              startTime: 4,
+              endTime: 6,
+              text: 'hello',
+              style: validStyle,
+              position: validPosition,
+              layer: 2,
+              speakerId: 'speaker-1',
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(p.captions).toHaveLength(1);
+    const captions = p.captions[0].captions;
+    expect(captions).toHaveLength(2);
+    expect(captions[0].id).not.toBe('123');
+    expect(typeof captions[0].id).toBe('string');
+    expect(captions[0]).toEqual({
+      id: captions[0].id,
+      startTime: 1,
+      endTime: 3,
+      text: '',
+      style: {},
+      position: {},
+      layer: 0,
+    });
+    expect(captions[1]).toEqual({
+      id: 'caption-valid',
+      startTime: 4,
+      endTime: 6,
+      text: 'hello',
+      style: validStyle,
+      position: validPosition,
+      layer: 2,
+      speakerId: 'speaker-1',
+    });
+  });
+
+  it('passes a complete valid caption track through unchanged', () => {
+    const captionTrack = {
+      id: 'caption-track-1',
+      name: 'Japanese',
+      language: 'ja',
+      default: true,
+      forced: false,
+      captions: [
+        {
+          id: 'caption-1',
+          startTime: 1,
+          endTime: 3,
+          text: 'こんにちは',
+          style: {
+            fontFamily: 'Arial',
+            fontSize: 48,
+            fontWeight: 400,
+            fontStyle: 'normal',
+            color: '#ffffff',
+            backgroundColor: '#000000',
+            backgroundOpacity: 0.75,
+            outlineColor: '#000000',
+            outlineWidth: 2,
+            shadowColor: '#000000',
+            shadowBlur: 4,
+            shadowOffsetX: 2,
+            shadowOffsetY: 2,
+            letterSpacing: 0,
+            lineHeight: 1.4,
+          },
+          position: {
+            x: 50,
+            y: 90,
+            align: 'center',
+            verticalAlign: 'bottom',
+            maxWidth: 80,
+          },
+          layer: 0,
+          speakerId: 'speaker-1',
+        },
+      ],
+    };
+
+    const p = migrateProject({ captions: [captionTrack] });
+    expect(p.captions).toEqual([captionTrack]);
+  });
+
   it('REGRESSION: keeps only string entries in metadata.tags', () => {
     const p = migrateProject({ metadata: { tags: ['keep', 42, null, 'also-keep', {}, false] } });
     expect(p.metadata.tags).toEqual(['keep', 'also-keep']);

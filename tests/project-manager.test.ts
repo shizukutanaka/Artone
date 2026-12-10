@@ -775,6 +775,60 @@ describe('migrateProject() — version evolution', () => {
     expect(p.timeline.clips[1].effects).toEqual([]);
   });
 
+  it('REGRESSION: normalises corrupt effect fields inside clips instead of trusting element shape', () => {
+    // Bug: clip effects were only filtered with isRecord, so any object —
+    // including { foo: 'bar' } or fields of the wrong type — passed through
+    // claiming to be EffectData (non-string id/type, non-boolean enabled,
+    // non-Record params) and reached the render pipeline unvalidated.
+    const validEffect = { id: 'fx-ok', type: 'blur', enabled: true, params: { amount: 3 } };
+    const p = migrateProject({
+      timeline: {
+        tracks: [],
+        clips: [
+          {
+            id: 'clip-1',
+            effects: [
+              null,
+              'effect-as-string',
+              42,
+              { id: 123, type: 42, enabled: 'yes', params: 'nope' },
+              { foo: 'bar' },
+              { id: 'fx-partial', type: 'glow' },
+              validEffect,
+            ],
+          },
+        ],
+      },
+    });
+
+    const effects = p.timeline.clips[0].effects;
+    expect(effects).toHaveLength(4);
+
+    // Corrupt fields are reset to safe defaults; a fresh id is assigned.
+    expect(typeof effects[0].id).toBe('string');
+    expect(effects[0].id.length).toBeGreaterThan(0);
+    expect(effects[0]).toMatchObject({ type: '', enabled: false, params: {} });
+
+    // An object with no valid fields still becomes a well-formed EffectData.
+    expect(typeof effects[1].id).toBe('string');
+    expect(effects[1].id.length).toBeGreaterThan(0);
+    expect(effects[1]).toMatchObject({ type: '', enabled: false, params: {} });
+
+    // A partially-valid effect keeps its good fields and fills the rest.
+    expect(effects[2]).toEqual({ id: 'fx-partial', type: 'glow', enabled: false, params: {} });
+
+    // A fully valid effect passes through unchanged.
+    expect(effects[3]).toEqual(validEffect);
+  });
+
+  it('REGRESSION: preserves a fully valid clip effect unchanged', () => {
+    const validEffect = { id: 'fx-1', type: 'blur', enabled: true, params: { amount: 3, curve: 'ease' } };
+    const p = migrateProject({
+      timeline: { tracks: [], clips: [{ id: 'clip-1', effects: [validEffect] }] },
+    });
+    expect(p.timeline.clips[0].effects).toEqual([validEffect]);
+  });
+
   it('REGRESSION: drops malformed media elements and normalises corrupt media fields', () => {
     const p = migrateProject({
       media: [

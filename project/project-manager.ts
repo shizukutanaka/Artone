@@ -306,6 +306,26 @@ function normalizeTransform(input: unknown): ClipData['transform'] {
 }
 
 /**
+ * Normalise one clip effect, discarding non-object entries and replacing
+ * malformed fields with safe defaults so a corrupt params/enabled value
+ * cannot reach the render pipeline typed as EffectData.
+ *
+ * @param input  Untrusted effect entry.
+ * @returns      A valid effect, or null when the entry is not an object.
+ */
+function normalizeEffect(input: unknown): EffectData | null {
+  if (!isRecord(input)) {
+    return null;
+  }
+  return {
+    id: normalizeEntityId(input.id),
+    type: typeof input.type === 'string' ? input.type : '',
+    enabled: input.enabled === true,
+    params: isRecord(input.params) ? input.params : {},
+  };
+}
+
+/**
  * Normalise one timeline clip, discarding non-object entries and replacing
  * malformed scalar fields with safe neutral values.
  *
@@ -325,9 +345,7 @@ function normalizeClip(input: unknown): ClipData | null {
     mediaIn: isFiniteNumber(input.mediaIn) ? input.mediaIn : 0,
     mediaOut: isFiniteNumber(input.mediaOut) ? input.mediaOut : 0,
     transform: normalizeTransform(input.transform),
-    effects: Array.isArray(input.effects)
-      ? (input.effects.filter(isRecord) as unknown as EffectData[])
-      : [],
+    effects: normalizeObjectArray(input.effects, normalizeEffect),
   };
 }
 

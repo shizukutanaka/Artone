@@ -5,7 +5,7 @@
 [![Version](https://img.shields.io/badge/Version-3.1.0-00C4CC)](./CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178c6)](https://www.typescriptlang.org/)
-[![Tests](https://img.shields.io/badge/Tests-4850%20passing-5bb974)](./tests)
+[![Tests](https://img.shields.io/badge/Tests-4889%20passing-5bb974)](./tests)
 [![PWA](https://img.shields.io/badge/PWA-Ready-5bb974)](https://web.dev/progressive-web-apps/)
 
 DaVinci Resolve / Premiere Pro / Final Cut Pro 級の編集をブラウザだけで実現。インストール不要。データはすべてローカル。プライバシーは完全にあなたのもの。

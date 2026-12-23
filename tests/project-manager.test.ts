@@ -775,6 +775,76 @@ describe('migrateProject() — version evolution', () => {
     expect(p.timeline.clips[1].effects).toEqual([]);
   });
 
+  it('REGRESSION: repairs negative clip time fields to zero', () => {
+    const p = migrateProject({
+      timeline: {
+        tracks: [],
+        clips: [
+          {
+            id: 'clip-negative-times',
+            trackId: 'v1',
+            mediaId: 'm1',
+            startTime: -5,
+            duration: -2,
+            mediaIn: -1,
+            mediaOut: -3,
+          },
+        ],
+      },
+    });
+
+    expect(p.timeline.clips[0]).toMatchObject({
+      startTime: 0,
+      duration: 0,
+      mediaIn: 0,
+      mediaOut: 0,
+    });
+  });
+
+  it('REGRESSION: repairs clip mediaOut earlier than mediaIn', () => {
+    const p = migrateProject({
+      timeline: {
+        tracks: [],
+        clips: [
+          {
+            id: 'clip-crossed-media-range',
+            trackId: 'v1',
+            mediaId: 'm1',
+            startTime: 0,
+            duration: 5,
+            mediaIn: 4,
+            mediaOut: 2,
+          },
+        ],
+      },
+    });
+
+    expect(p.timeline.clips[0].mediaIn).toBe(4);
+    expect(p.timeline.clips[0].mediaOut).toBe(4);
+  });
+
+  it('REGRESSION: preserves a valid clip time range unchanged', () => {
+    const validClip = {
+      id: 'clip-valid-times',
+      trackId: 'v1',
+      mediaId: 'm1',
+      startTime: 0,
+      duration: 5,
+      mediaIn: 2,
+      mediaOut: 7,
+      transform: { x: 0, y: 0, scaleX: 1, scaleY: 1, rotation: 0, opacity: 1 },
+      effects: [],
+    };
+    const p = migrateProject({
+      timeline: {
+        tracks: [],
+        clips: [validClip],
+      },
+    });
+
+    expect(p.timeline.clips[0]).toEqual(validClip);
+  });
+
   it('REGRESSION: normalises corrupt effect fields inside clips instead of trusting element shape', () => {
     // Bug: clip effects were only filtered with isRecord, so any object —
     // including { foo: 'bar' } or fields of the wrong type — passed through

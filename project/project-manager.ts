@@ -336,14 +336,21 @@ function normalizeClip(input: unknown): ClipData | null {
   if (!isRecord(input)) {
     return null;
   }
+  const startTime = isNonNegativeFiniteNumber(input.startTime) ? input.startTime : 0;
+  const duration = isNonNegativeFiniteNumber(input.duration) ? input.duration : 0;
+  const mediaIn = isNonNegativeFiniteNumber(input.mediaIn) ? input.mediaIn : 0;
+  let mediaOut = isNonNegativeFiniteNumber(input.mediaOut) ? input.mediaOut : 0;
+  if (mediaOut < mediaIn) {
+    mediaOut = mediaIn;
+  }
   return {
     id: typeof input.id === 'string' ? input.id : crypto.randomUUID(),
     trackId: typeof input.trackId === 'string' ? input.trackId : '',
     mediaId: typeof input.mediaId === 'string' ? input.mediaId : '',
-    startTime: isFiniteNumber(input.startTime) ? input.startTime : 0,
-    duration: isFiniteNumber(input.duration) ? input.duration : 0,
-    mediaIn: isFiniteNumber(input.mediaIn) ? input.mediaIn : 0,
-    mediaOut: isFiniteNumber(input.mediaOut) ? input.mediaOut : 0,
+    startTime,
+    duration,
+    mediaIn,
+    mediaOut,
     transform: normalizeTransform(input.transform),
     effects: normalizeObjectArray(input.effects, normalizeEffect),
   };

@@ -280,7 +280,7 @@ function normalizeTrack(input: unknown): TrackData | null {
     id: normalizeEntityId(input.id),
     name: typeof input.name === 'string' ? input.name : '',
     type: input.type === 'video' || input.type === 'audio' ? input.type : 'video',
-    height: isFiniteNumber(input.height) ? input.height : 0,
+    height: isNonNegativeFiniteNumber(input.height) ? input.height : 0,
     muted: input.muted === true,
     locked: input.locked === true,
   };
@@ -372,23 +372,23 @@ function normalizeMediaReference(input: unknown): MediaReference | null {
     name: typeof input.name === 'string' ? input.name : '',
     type: input.type === 'video' || input.type === 'audio' || input.type === 'image' ? input.type : 'video',
     path: typeof input.path === 'string' ? input.path : '',
-    duration: isFiniteNumber(input.duration) ? input.duration : 0,
-    size: isFiniteNumber(input.size) ? input.size : 0,
+    duration: isNonNegativeFiniteNumber(input.duration) ? input.duration : 0,
+    size: isNonNegativeFiniteNumber(input.size) ? input.size : 0,
     hash: typeof input.hash === 'string' ? input.hash : '',
   };
-  if (isFiniteNumber(input.width)) {
+  if (isNonNegativeFiniteNumber(input.width)) {
     media.width = input.width;
   }
-  if (isFiniteNumber(input.height)) {
+  if (isNonNegativeFiniteNumber(input.height)) {
     media.height = input.height;
   }
-  if (isFiniteNumber(input.fps)) {
+  if (isNonNegativeFiniteNumber(input.fps)) {
     media.fps = input.fps;
   }
-  if (isFiniteNumber(input.sampleRate)) {
+  if (isNonNegativeFiniteNumber(input.sampleRate)) {
     media.sampleRate = input.sampleRate;
   }
-  if (isFiniteNumber(input.channels)) {
+  if (isNonNegativeFiniteNumber(input.channels)) {
     media.channels = input.channels;
   }
   return media;
@@ -407,7 +407,7 @@ function normalizeMarker(input: unknown): Marker | null {
   }
   return {
     id: normalizeEntityId(input.id),
-    time: isFiniteNumber(input.time) ? input.time : 0,
+    time: isNonNegativeFiniteNumber(input.time) ? input.time : 0,
     name: typeof input.name === 'string' ? input.name : '',
     color: typeof input.color === 'string' ? input.color : '',
     type: input.type === 'standard' || input.type === 'chapter' || input.type === 'todo' ? input.type : 'standard',

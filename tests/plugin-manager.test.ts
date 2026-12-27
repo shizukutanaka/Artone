@@ -1,9 +1,8 @@
 /**
  * Tests for plugins/plugin-manager.ts
  *
- * Sandbox execution uses Worker, which jsdom does not implement, so those
- * paths are exercised only for their pre-Worker guards. The rest of the
- * surface (registry, queries, effect/transition processing) is pure.
+ * jsdom では Worker の起動と後始末を検証する。隔離の検証は
+ * plugin-sandbox.spec.ts で実際の Worker に対して行う。
  *
  * # AI generated (reviewed)
  */
@@ -11,7 +10,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   PluginManager,
-  lockdownSandboxGlobals,
   type PluginManifest,
 } from '../plugins/plugin-manager';
 
@@ -321,7 +319,6 @@ describe('PluginManager — executeSandboxed', () => {
     // `new Worker()` される差し替えなので、アロー関数では
     // `TypeError: ... is not a constructor` になる (アローは [[Construct]] を持たない)。
     vi.stubGlobal('Worker', vi.fn(function () { const w = new FakeWorker(); workers.push(w); return w; }));
-    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:fake'), revokeObjectURL: vi.fn() });
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -385,67 +382,33 @@ describe('PluginManager — executeSandboxed', () => {
     expect(pm.sandboxes.size).toBe(0);
   });
 
-  it('serialises the global lockdown into the worker bootstrap', () => {
-    // The Blob source must call lockdownSandboxGlobals so ambient capabilities
-    // are stripped before untrusted code runs. Capture the blob parts.
-    let blobSource = '';
-    vi.stubGlobal('Blob', class {
-      constructor(parts: string[]) { blobSource = parts.join(''); }
-    });
+  it('未信頼コードを専用モジュール Worker にデータとして渡す', async () => {
+    const pm = makeManager();
+    const code = 'return context.value;';
+    await pm.installPlugin(validManifest, code);
+    const execution = pm.runPlugin(validManifest.id, { value: 42 });
+    expect(Worker).toHaveBeenCalledWith(
+      expect.objectContaining({ pathname: expect.stringMatching(/plugin-sandbox\.worker\.ts$/) }),
+      { type: 'module' },
+    );
+    expect(workers[0].posted).toEqual([{ code, context: { value: 42 } }]);
+    workers[0].onmessage!({ data: { success: true, result: 42 } });
+    await expect(execution).resolves.toBe(42);
+  });
+
+  it('引数を複製できない場合も Worker とタイマーを破棄する', async () => {
+    vi.useFakeTimers();
     const pm = makeManager() as unknown as SandboxPrivate;
-    pm.executeSandboxed('return 1', {}).catch(() => { /* never resolved here */ });
-    expect(blobSource).toContain('lockdownSandboxGlobals'); // function name survives toString()
-    expect(blobSource).toContain('(self)');                  // invoked on the worker scope
-    // Lockdown happens after compiling fn but before calling it.
-    expect(blobSource.indexOf('new Function')).toBeLessThan(blobSource.indexOf('(self)'));
-    expect(blobSource.indexOf('(self)')).toBeLessThan(blobSource.indexOf('fn(context)'));
-  });
-});
-
-// ============================================================
-// lockdownSandboxGlobals — ambient-capability denial (least privilege)
-// ============================================================
-
-describe('lockdownSandboxGlobals', () => {
-  it('denies network, remote-code-loading and eval capabilities', () => {
-    const scope: Record<string, unknown> = {
-      fetch: () => 'net', XMLHttpRequest: function () {}, WebSocket: function () {},
-      EventSource: function () {}, importScripts: () => 'remote',
-      eval: () => 'evil', Function: function () {}, indexedDB: {}, caches: {},
-      Worker: function () {}, Notification: function () {},
-      // a benign capability the plugin is allowed to keep
-      postMessage: () => 'ok',
-    };
-    lockdownSandboxGlobals(scope);
-    for (const denied of ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource',
-      'importScripts', 'eval', 'Function', 'indexedDB', 'caches', 'Worker', 'Notification']) {
-      expect(scope[denied]).toBeUndefined();
+    const post = vi.spyOn(FakeWorker.prototype, 'postMessage').mockImplementationOnce(() => {
+      throw new DOMException('Cannot clone', 'DataCloneError');
+    });
+    try {
+      await expect(pm.executeSandboxed('return 1', { fn: () => 1 })).rejects.toThrow('Cannot clone');
+      expect(workers[0].terminated).toBe(true);
+      expect(pm.sandboxes.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      post.mockRestore();
     }
-    expect(scope.postMessage).toBeTypeOf('function'); // unrelated capability untouched
-  });
-
-  it('denies Worker specifically (prevents sandbox escape via nested worker)', () => {
-    // A malicious plugin could otherwise spawn a nested Worker to get a
-    // fresh, unrestricted global scope with fetch/eval available again.
-    const scope: Record<string, unknown> = { Worker: function () {} };
-    lockdownSandboxGlobals(scope);
-    expect(scope.Worker).toBeUndefined();
-  });
-
-  it('makes denied globals non-writable (cannot be restored by the plugin)', () => {
-    const scope: Record<string, unknown> = { fetch: () => 'net' };
-    lockdownSandboxGlobals(scope);
-    // A malicious plugin trying to re-assign fetch must not succeed.
-    try { scope.fetch = () => 'restored'; } catch { /* strict-mode throw is fine */ }
-    expect(scope.fetch).toBeUndefined();
-  });
-
-  it('is closure-free so it survives .toString() serialisation', () => {
-    const src = lockdownSandboxGlobals.toString();
-    // Reconstruct from source (as the worker blob does) and run it.
-    const rebuilt = new Function(`return (${src})`)() as typeof lockdownSandboxGlobals;
-    const scope: Record<string, unknown> = { fetch: () => 'net' };
-    rebuilt(scope);
-    expect(scope.fetch).toBeUndefined();
   });
 });

@@ -4,14 +4,9 @@
 - WASM プラグインは **必ず** サンドボックス内で実行
 - ホスト API は明示的 import のみ提供 (ambient access 禁止)
 - `eval` / `Function` コンストラクタ禁止
-  - 例外 (reviewed): `plugin-manager.ts` の `executeSandboxed()` は JS ソース
-    プラグイン (`installPlugin(manifest, code: string)`) を実行するため、
-    専用 Worker 内で一度だけ `Function` を使いコンパイルする。直後に
-    `lockdownSandboxGlobals()` が同一 Worker 内で `eval`/`Function`/`fetch`/
-    `importScripts` 等を封鎖してからプラグイン本体を実行するため、
-    プラグインコード自身がこのパターンを再利用したり ambient なネット
-    ワーク/コードロード能力へ到達することはできない。メインスレッドでは
-    使用しない。詳細はコード内コメント参照。
+  - JS ソースは `plugin-sandbox.worker.ts` で SES の `lockdown()` 後に
+    `Compartment.evaluate()` で実行する。ホスト API やモジュールローダーを
+    付与せず、評価器と子 Compartment も封じる。引数には検査済みのデータだけを渡す。
 - ネットワークアクセスはプラグイン manifest で宣言必須
 
 ## 権限モデル

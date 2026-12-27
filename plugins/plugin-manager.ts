@@ -269,45 +269,6 @@ const BUILTIN_TRANSITIONS: TransitionPlugin[] = [
 ];
 
 // ============================================================
-// Sandbox lockdown (least privilege)
-// ============================================================
-
-/**
- * Strip ambient host capabilities from an (untrusted) worker global scope.
- *
- * Per plugins/CLAUDE.md, plugins must not have ambient access: network
- * (`fetch`/`XMLHttpRequest`/`WebSocket`) requires an explicit manifest grant,
- * remote code loading (`importScripts`) and dynamic eval (`eval`/`Function`)
- * are forbidden. This denies them by default inside the sandbox worker.
- * `Worker` is denied too — nested workers get a fresh, unrestricted global
- * scope, so allowing it would let a plugin trivially escape this lockdown.
- *
- * Defense-in-depth, not a perfect capability jail: it raises the bar for a
- * malicious plugin running in the worker. MUST stay closure-free — it is
- * serialised via `.toString()` into the worker blob, so it may only reference
- * its own parameter and worker globals (`Object`).
- *
- * # AI generated (reviewed)
- */
-export function lockdownSandboxGlobals(scope: Record<string, unknown>): void {
-  const denied = [
-    'fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', // network exfiltration
-    'importScripts',                                        // remote code loading
-    'eval', 'Function',                                     // dynamic code eval
-    'indexedDB', 'caches',                                  // persistence
-    'Worker', 'Notification',                               // nested unrestricted scope / ambient UI
-  ];
-  for (const name of denied) {
-    try {
-      Object.defineProperty(scope, name, { value: undefined, writable: false, configurable: false });
-    } catch {
-      // Non-configurable global that cannot be redefined — best-effort shadow.
-      try { scope[name] = undefined; } catch { /* frozen; nothing more to do */ }
-    }
-  }
-}
-
-// ============================================================
 // Plugin Manager
 // ============================================================
 
@@ -516,44 +477,12 @@ export class PluginManager {
 
   private async executeSandboxed<T>(code: string, context: Record<string, unknown>): Promise<T> {
     return new Promise((resolve, reject) => {
-      // SECURITY EXCEPTION (reviewed) — plugins/CLAUDE.md's "厳守事項" bans
-      // eval/Function outright, but a JS-source plugin (installPlugin's
-      // `code: string`) cannot run at all without turning that string into a
-      // callable once. This is the one call in the codebase permitted to do
-      // so, and only under these constraints:
-      //   1. It runs inside a dedicated, single-purpose Worker — never on the
-      //      main thread — so it has no access to window/DOM/document.
-      //   2. lockdownSandboxGlobals() executes immediately after, before the
-      //      plugin body runs, denying eval/Function/fetch/importScripts/etc.
-      //      so the compiled plugin function itself cannot re-invoke this
-      //      pattern or reach ambient network/code-loading capabilities.
-      //   3. The worker is terminated on completion or after a 5s timeout
-      //      (below), bounding both lifetime and blast radius.
-      // The lockdown runs INSIDE the worker, after the plugin function is built
-      // (the host needs Function to compile it once) but BEFORE it executes, so
-      // untrusted code cannot reach ambient network/code-loading capabilities.
-      const blob = new Blob([`
-        self.onmessage = function(e) {
-          try {
-            const context = e.data.context;
-            const fn = new Function('context', e.data.code);
-            (${lockdownSandboxGlobals.toString()})(self);
-            const result = fn(context);
-            self.postMessage({ success: true, result });
-          } catch (error) {
-            self.postMessage({ success: false, error: error instanceof Error ? error.message : String(error) });
-          }
-        };
-      `], { type: 'application/javascript' });
-
-      const blobUrl = URL.createObjectURL(blob);
-      const worker = new Worker(blobUrl);
-      // The worker has begun fetching its script synchronously, so the object
-      // URL can be revoked immediately to avoid leaking it for the process life.
-      URL.revokeObjectURL(blobUrl);
+      // SES の lockdown はこの実行専用の Worker 内だけに適用する。
+      const worker = new Worker(new URL('./plugin-sandbox.worker.ts', import.meta.url), { type: 'module' });
       this.sandboxes.add(worker); // track in the Set so dispose() covers all active workers
 
       const cleanup = (): void => {
+        clearTimeout(timeout);
         worker.terminate();
         this.sandboxes.delete(worker);
       };
@@ -564,7 +493,6 @@ export class PluginManager {
       }, 5000);
 
       worker.onmessage = (e) => {
-        clearTimeout(timeout);
         cleanup();
 
         if (e.data.success) {
@@ -575,12 +503,16 @@ export class PluginManager {
       };
 
       worker.onerror = (e) => {
-        clearTimeout(timeout);
         cleanup();
         reject(new Error(e.message));
       };
 
-      worker.postMessage({ code, context });
+      try {
+        worker.postMessage({ code, context });
+      } catch (error) {
+        cleanup();
+        reject(error);
+      }
     });
   }
 
@@ -599,4 +531,3 @@ export class PluginManager {
     }
   }
 }
-

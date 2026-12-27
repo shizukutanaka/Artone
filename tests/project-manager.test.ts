@@ -729,6 +729,21 @@ describe('migrateProject() — version evolution', () => {
     expect(p.timeline.tracks[1]).toEqual(validTrack);
   });
 
+  it('REGRESSION: repairs negative track height to zero and preserves non-negative heights', () => {
+    const p = migrateProject({
+      timeline: {
+        tracks: [
+          { id: 'negative-height', height: -50 },
+          { id: 'zero-height', height: 0 },
+          { id: 'positive-height', height: 80 },
+        ],
+        clips: [],
+      },
+    });
+
+    expect(p.timeline.tracks.map((track) => track.height)).toEqual([0, 0, 80]);
+  });
+
   it('REGRESSION: drops malformed clip elements and normalises corrupt clip fields', () => {
     const validEffect = { id: 'fx-1', type: 'blur', enabled: true, params: { amount: 3 } };
     const p = migrateProject({
@@ -940,6 +955,52 @@ describe('migrateProject() — version evolution', () => {
     expect(repaired).not.toHaveProperty('channels');
   });
 
+  it('REGRESSION: repairs negative media duration/size and omits negative optional metadata', () => {
+    const p = migrateProject({
+      media: [
+        {
+          id: 'negative-media-values',
+          duration: -3,
+          size: -100,
+          width: -640,
+          height: -480,
+          fps: -24,
+          sampleRate: -44100,
+          channels: -2,
+        },
+      ],
+    });
+
+    const repaired = p.media[0];
+    expect(repaired.duration).toBe(0);
+    expect(repaired.size).toBe(0);
+    expect(repaired).not.toHaveProperty('width');
+    expect(repaired).not.toHaveProperty('height');
+    expect(repaired).not.toHaveProperty('fps');
+    expect(repaired).not.toHaveProperty('sampleRate');
+    expect(repaired).not.toHaveProperty('channels');
+  });
+
+  it('REGRESSION: preserves non-negative media numeric fields unchanged', () => {
+    const validMedia = {
+      id: 'valid-media-values',
+      name: 'video.mp4',
+      type: 'video',
+      path: '/media/video.mp4',
+      duration: 0,
+      width: 0,
+      height: 1080,
+      fps: 0,
+      sampleRate: 48000,
+      channels: 0,
+      size: 0,
+      hash: 'abc',
+    };
+    const p = migrateProject({ media: [validMedia] });
+
+    expect(p.media[0]).toEqual(validMedia);
+  });
+
   it('REGRESSION: drops malformed marker elements and normalises corrupt marker fields', () => {
     const p = migrateProject({
       markers: [
@@ -954,6 +1015,18 @@ describe('migrateProject() — version evolution', () => {
     expect(typeof repaired.id).toBe('string');
     expect(repaired.id.length).toBeGreaterThan(0);
     expect(repaired).toMatchObject({ time: 0, name: '', color: '', type: 'standard', notes: '' });
+  });
+
+  it('REGRESSION: repairs negative marker time to zero and preserves non-negative times', () => {
+    const p = migrateProject({
+      markers: [
+        { id: 'negative-time', time: -7 },
+        { id: 'zero-time', time: 0 },
+        { id: 'positive-time', time: 3 },
+      ],
+    });
+
+    expect(p.markers.map((marker) => marker.time)).toEqual([0, 0, 3]);
   });
 
   it('REGRESSION: drops malformed caption tracks and normalises corrupt track fields', () => {

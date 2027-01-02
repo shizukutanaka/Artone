@@ -802,4 +802,27 @@ describe('REGRESSION: restoreTracks() entry-point normalization', () => {
     expect(track.captions[0].endTime).toBe(2);
     expect(track.captions[1].startTime).toBe(5);
   });
+
+  it('negative startTime is repaired to zero; cues left without duration are dropped', () => {
+    // Judgment record 013: parsers cannot produce negative times and the
+    // exporters clamp them to 0, so keeping -5 silently diverged the stored
+    // value from the exported one. Repair to 0 keeps the displayable part
+    // (-5..3 -> 0..3); a cue with nothing at or after 0 (-5..-1) is dropped
+    // by the same endTime > startTime rule once repaired.
+    restore([
+      rawTrack({
+        captions: [
+          rawCaption({ id: 'neg-partial', startTime: -5, endTime: 3, text: 'partial' }),
+          rawCaption({ id: 'neg-full', startTime: -5, endTime: -1, text: 'fully negative' }),
+          rawCaption({ id: 'normal', startTime: 1, endTime: 3, text: 'normal' }),
+        ],
+      }),
+    ]);
+    const captions = cm.getAllTracks()[0].captions;
+    // Sorted by startTime: the repaired cue (0) precedes the normal cue (1).
+    expect(captions.map((c) => [c.id, c.startTime, c.endTime])).toEqual([
+      ['neg-partial', 0, 3],
+      ['normal', 1, 3],
+    ]);
+  });
 });

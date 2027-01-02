@@ -1136,6 +1136,34 @@ describe('migrateProject() — version evolution', () => {
     });
   });
 
+  it('REGRESSION: repairs negative caption startTime to zero and drops cues left without duration', () => {
+    // Judgment record 013: parsers cannot produce negative times and the
+    // exporters clamp them to 0, so keeping -5 silently diverged the stored
+    // value from the exported one. Repair to 0 (the normalizeClip pattern)
+    // keeps the displayable part (-5..3 -> 0..3); a cue with nothing at or
+    // after 0 (-5..-1, -5..0) is dropped by the existing endTime <= startTime
+    // rule once repaired. Positive cues pass through unchanged.
+    const p = migrateProject({
+      captions: [
+        {
+          id: 'track-1',
+          captions: [
+            { id: 'neg-partial', startTime: -5, endTime: 3, text: 'partial' },
+            { id: 'neg-full', startTime: -5, endTime: -1, text: 'fully negative' },
+            { id: 'neg-zero-end', startTime: -5, endTime: 0, text: 'ends at zero' },
+            { id: 'normal', startTime: 1, endTime: 3, text: 'normal' },
+          ],
+        },
+      ],
+    });
+
+    const captions = p.captions[0].captions;
+    expect(captions.map((c) => [c.id, c.startTime, c.endTime])).toEqual([
+      ['neg-partial', 0, 3],
+      ['normal', 1, 3],
+    ]);
+  });
+
   it('passes a complete valid caption track through unchanged', () => {
     const captionTrack = {
       id: 'caption-track-1',

@@ -369,7 +369,8 @@ export class CaptionManager {
    *
    * Captions are deep-copied, sorted, and normalized with default style/position
    * values; malformed non-positive-duration cues are dropped using the same rule
-   * as addCaption(). Track ids are preserved because project files may reference
+   * as addCaption(), and a negative startTime is repaired to 0 before that rule
+   * is applied. Track ids are preserved because project files may reference
    * them in future integrations. Duplicate track/caption ids are reassigned to
    * fresh UUIDs so no data is silently overwritten or mass-deleted.
    */
@@ -392,11 +393,15 @@ export class CaptionManager {
         // startTime/endTime must both be finite numbers — non-numeric (e.g.
         // string-typed) or non-finite (NaN/Infinity) times corrupt sorting
         // and make exporters emit broken timecodes like NaN:NaN:NaN,NaN.
+        // A negative startTime is repaired to 0 (below) before this duration
+        // check, matching ProjectManager's normalizeCaption: parsers cannot
+        // produce one, and keeping it would diverge from the value the
+        // exporters clamp to 0.
         .filter((caption) =>
           caption &&
           typeof caption.startTime === 'number' && Number.isFinite(caption.startTime) &&
           typeof caption.endTime === 'number' && Number.isFinite(caption.endTime) &&
-          caption.endTime > caption.startTime
+          caption.endTime > Math.max(0, caption.startTime)
         )
         .map((caption) => {
           let id = typeof caption.id === 'string' && caption.id ? caption.id : crypto.randomUUID();
@@ -405,6 +410,7 @@ export class CaptionManager {
           return {
             ...caption,
             id,
+            startTime: Math.max(0, caption.startTime),
             text: typeof caption.text === 'string' ? caption.text : '',
             style: { ...DEFAULT_STYLE, ...caption.style },
             position: { ...DEFAULT_POSITION, ...caption.position },

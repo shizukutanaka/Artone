@@ -417,9 +417,13 @@ function normalizeMarker(input: unknown): Marker | null {
 
 /**
  * Normalise one caption cue, dropping entries whose timing cannot produce a
- * positive finite-duration cue. Style and position defaults are intentionally
- * left to CaptionManager.restoreTracks(); migration only guarantees object
- * shapes so restoration can merge its defaults safely.
+ * positive finite-duration cue. A negative startTime is repaired to 0 before
+ * the duration check — the caption parsers cannot produce one and the
+ * timeline starts at 0, so (like normalizeClip) the cue is repaired rather
+ * than kept with a value the exporters would silently clamp to 0. Style and
+ * position defaults are intentionally left to CaptionManager.restoreTracks();
+ * migration only guarantees object shapes so restoration can merge its
+ * defaults safely.
  *
  * @param input  Untrusted caption entry.
  * @returns      A structurally valid caption, or null when it must be dropped.
@@ -428,12 +432,16 @@ function normalizeCaption(input: unknown): Caption | null {
   if (!isRecord(input)) {
     return null;
   }
-  if (!isFiniteNumber(input.startTime) || !isFiniteNumber(input.endTime) || input.endTime <= input.startTime) {
+  if (!isFiniteNumber(input.startTime) || !isFiniteNumber(input.endTime)) {
+    return null;
+  }
+  const startTime = Math.max(0, input.startTime);
+  if (input.endTime <= startTime) {
     return null;
   }
   const caption: Caption = {
     id: normalizeEntityId(input.id),
-    startTime: input.startTime,
+    startTime,
     endTime: input.endTime,
     text: typeof input.text === 'string' ? input.text : '',
     style: (isRecord(input.style) ? input.style : {}) as unknown as Caption['style'],
